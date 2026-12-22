@@ -109,7 +109,7 @@ def build_cries(pids):
     with cf.ThreadPoolExecutor(16) as ex:
         found = [(p, d) for p, d in zip(pids, ex.map(lambda p: get(f"{CRY}{p}.ogg"), pids)) if d]
         pcm = list(ex.map(lambda x: decode(x[1]), found))
-    out = ROOT / "audio"
+    out = ROOT / "public/audio"
     out.mkdir(exist_ok=True)
     for old in out.glob("*.mp3"):
         old.unlink()
@@ -132,7 +132,7 @@ def build_atlas(number, blobs):
         im = im.crop(im.getchannel("A").getbbox())
         im.thumbnail((CELL - 12, CELL - 12), Image.LANCZOS)
         sheet.paste(im, (i % SIDE * CELL + (CELL - im.width) // 2, i // SIDE * CELL + (CELL - im.height) // 2))
-    sheet.save(ROOT / "img" / f"{number}.webp", quality=80, method=4)
+    sheet.save(ROOT / "public/img" / f"{number}.webp", quality=80, method=4)
 
 
 def main():
@@ -197,8 +197,8 @@ def main():
             kinds = [k for k, v in type_names.items() if name.endswith(" " + v)] or kinds
         by_num[n][5].append([i, kind, name, kinds, cry_of.get(pid, cry_of.get(n, -1))])
 
-    (ROOT / "img").mkdir(exist_ok=True)
-    for old in (ROOT / "img").glob("*.webp"):
+    (ROOT / "public/img").mkdir(exist_ok=True)
+    for old in (ROOT / "public/img").glob("*.webp"):
         old.unlink()
     per = SIDE * SIDE
     with cf.ProcessPoolExecutor() as ex:
@@ -206,7 +206,7 @@ def main():
                     [[d for _, d in cards[k:k + per]] for k in range(0, len(cards), per)]))
 
     rows = ",\n".join(json.dumps(s, ensure_ascii=False, separators=(",", ":")) for s in species)
-    (ROOT / "data" / "pokemon.js").write_text(
+    (ROOT / "public/data" / "pokemon.js").write_text(
         "// Generado por scripts/build_data.py. No editar a mano.\n"
         "// [número, generación, nombre, nombre inglés si cambia, categoría,\n"
         "//  [[dibujo, clase, forma, tipos, grito], ...], evoluciona de, etiqueta]\n"

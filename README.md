@@ -4,7 +4,19 @@ Juego de navegador al estilo de Hitster, pero con Pokémon: coloca cada carta en
 
 ## Jugar
 
-Abre `index.html`, o sirve la carpeta con `python3 -m http.server` y entra en `http://localhost:8000`. Es una web estática, sin compilación ni claves: vale cualquier alojamiento de archivos (GitHub Pages, Cloudflare Pages…).
+- **Cada uno con su móvil:** alguien crea la partida y comparte el código de 4 letras, el enlace o el QR. De 2 a 8 personas.
+- **En un solo dispositivo:** en solitario o pasándoos el móvil, de 1 a 6 personas. Este modo también funciona abriendo `public/index.html`.
+
+## Desarrollo
+
+```sh
+npm install
+npm run dev      # web y salas en http://localhost:8787
+npm test         # reglas
+npm run deploy   # publica en Cloudflare Workers
+```
+
+La web es estática. Cada sala es un Durable Object que aplica las reglas, guarda la partida y avisa a todos por WebSocket. Las salas se borran tras 24 horas sin actividad. No hace falta D1 ni R2.
 
 ## Reglas
 
@@ -14,15 +26,19 @@ Abre `index.html`, o sirve la carpeta con `python3 -m http.server` y entra en `h
 - **Mini retos:** el nombre da 1 Poké Ball; región, tipo y fase evolutiva dan 1 punto, y 3 puntos hacen otra Poké Ball.
 - En solitario pierdes al llegar al límite de fallos.
 
-Antes de cada partida se eligen jugadores (1 a 6), generaciones, formas, pista (imagen, silueta, grito o mezcla), sonido, retos, cartas para ganar y fallos.
+Con varios móviles, los demás tienen 25 segundos para robar o pasar. Se puede entrar con la partida empezada y volver tras una desconexión.
+
+Antes de cada partida se eligen generaciones, formas, pista (imagen, silueta, grito o mezcla), sonido, retos, cartas para ganar y fallos.
 
 ## Archivos
 
 | Archivo | Qué hace |
 | --- | --- |
-| `rules.js` | Reglas, sin interfaz |
-| `game.js`, `sound.js`, `style.css` | Pantallas, sonido y estilo |
-| `data/`, `img/`, `audio/` | Generados por `scripts/build_data.py` (Python, Pillow y ffmpeg) |
+| `public/rules.js` | Reglas, compartidas por la web y el servidor |
+| `worker/index.js` | Salas online |
+| `public/net.js` | Conexión y reconexión con la sala |
+| `public/game.js`, `sound.js`, `style.css` | Pantallas, sonido y estilo |
+| `public/data/`, `img/`, `audio/` | Generados por `scripts/build_data.py` (Python, Pillow y ffmpeg) |
 | `tests/` | `node --test` |
 
 ## Créditos

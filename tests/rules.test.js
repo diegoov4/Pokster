@@ -1,7 +1,7 @@
 // node --test
 const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), path = require("node:path");
-const R = require("../rules.js");
-require("../data/pokemon.js");
+const R = require("../public/rules.js");
+require("../public/data/pokemon.js");
 const dex = R.readDex(POKEDEX);
 const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const cfg = o => ({ ...structuredClone(R.DEFAULTS), ...o });
@@ -12,9 +12,9 @@ test("la Pokédex está completa y sus archivos existen", () => {
   assert.equal(dex.size, 1025);
   for (let n = 1; n <= 1025; n++) assert.equal(dex.get(n).forms[0].kind, "base");
   for (const p of dex.values()) for (const f of p.forms) {
-    assert.ok(fs.existsSync(path.join(__dirname, `../img/${f.img >> 4}.webp`)));
+    assert.ok(fs.existsSync(path.join(__dirname, `../public/img/${f.img >> 4}.webp`)));
     assert.ok(f.types.length && f.types.every(t => TYPES[t]));
-    assert.ok(f.cry >= 0 && fs.existsSync(path.join(__dirname, `../audio/${CRIES[f.cry][0]}.mp3`)), p.es);
+    assert.ok(f.cry >= 0 && fs.existsSync(path.join(__dirname, `../public/audio/${CRIES[f.cry][0]}.mp3`)), p.es);
   }
 });
 

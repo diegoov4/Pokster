@@ -74,7 +74,7 @@
     const deck = shuffle(pool(dex, cfg).map(([n, f]) => [n, f[Math.floor(rng() * f.length)]]), rng);
     const g = {
       v: 1, cfg, deck, discard: [], turn: 0, round: 1, phase: "place", steals: [], answers: {}, slot: null,
-      players: cfg.names.map(name => ({ name, tokens: START_TOKENS, mini: 0, cards: [deck.pop()], fails: 0, hits: 0, bonus: 0, steals: 0 })),
+      players: cfg.names.map(name => newcomer(name, deck.pop())),
     };
     deal(dex, g, rng);
     return g;
@@ -184,13 +184,49 @@
     const i = g.players.findIndex(p => won(g, p));
     if (i >= 0) return finish(g, i);
     if (g.players.length === 1 && g.cfg.lives && g.players[0].fails >= g.cfg.lives) return finish(g, null);
+    pass(dex, g, rng);
+  }
+
+  function pass(dex, g, rng) {
     g.turn = (g.turn + 1) % g.players.length;
     if (!g.turn) g.round++;
     deal(dex, g, rng);
   }
 
+  // Salta a quien se ha desconectado. Devuelve las balls de los robos que quedan sin resolver.
+  function skipTurn(dex, g, rng = Math.random) {
+    if (g.phase !== "place" && g.phase !== "steal") return false;
+    for (const s of g.steals) g.players[s.p].tokens++;
+    g.discard.push(g.current);
+    pass(dex, g, rng);
+    return true;
+  }
+
+  const newcomer = (name, card) => ({ name, tokens: START_TOKENS, mini: 0, cards: [card], fails: 0, hits: 0, bonus: 0, steals: 0 });
+
+  // Alguien entra con la partida empezada: recibe su carta y sus balls y juega cuando le toque.
+  function join(g, name, rng = Math.random) {
+    const card = g.phase !== "over" && draw(g, rng);
+    if (!card) return false;
+    g.players.push(newcomer(name, card));
+    g.cfg.names.push(name);
+    return true;
+  }
+
+  // Deja una configuración recibida de fuera en valores válidos.
+  function cleanCfg(c) {
+    const list = (v, ok, d) => { const r = ok.filter(x => Array.isArray(v) && v.includes(x)); return r.length ? r : d; };
+    const one = (v, ok, d) => ok.includes(v) ? v : d;
+    c = c && typeof c === "object" ? c : {};
+    return {
+      names: [], gens: list(c.gens, DEFAULTS.gens, DEFAULTS.gens), kinds: list(c.kinds, DEFAULTS.kinds, DEFAULTS.kinds),
+      hint: one(c.hint, ["imagen", "silueta", "grito", "mezcla"], "imagen"), cries: c.cries !== false,
+      asks: list(c.asks, DEFAULTS.asks, []), goal: one(c.goal, [5, 10, 15], 10), lives: 0,
+    };
+  }
+
   const api = { REGIONS, STAGES, MAX_TOKENS, MINI_PER_TOKEN, BUY_COST, DEFAULTS, readDex, stage, family, nameOk, pool,
-    minPool, create, fits, active, skip, buy, rivals, freeSlots, confirm, steal, reveal, next };
+    minPool, create, fits, active, skip, buy, rivals, freeSlots, confirm, steal, reveal, next, skipTurn, join, cleanCfg };
   globalThis.Rules = api;
   if (typeof module !== "undefined") module.exports = api;
 })();

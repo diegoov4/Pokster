@@ -31,27 +31,134 @@
   const cry = () => { const f = g?.current && form(g.current); if (f && f.cry >= 0) Sound.cry(f.cry); };
   const canHear = () => g.cfg.cries || g.hint === "grito";
   const autoCry = () => { if (!mute && canHear()) cry(); };
-  const save = () => store.set("game", g);
+  const save = () => net || store.set("game", g);
+
+  // ---------- Partida online: net es la última foto de la sala que manda el servidor ----------
+  let net = null, editing = false, draft = {}, until = 0;
+  const invited = (new URLSearchParams(location.search).get("sala") || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+  let myName = store.get("name", ""), codeDraft = "", homeError = "", busy = false;
+  let myId = store.get("id", null);
+  if (!myId) { myId = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join(""); store.set("id", myId); }
+  const myTurn = () => !net || net.me === g.turn;
+  const cardKey = x => [x.round, x.turn, ...(x.current || [])].join("-");
+  const canSteal = () => net && g.phase === "steal" && !net.passed.includes(net.me) && R.rivals(g).includes(net.me) && R.freeSlots(g) > 0;
+  const roomUrl = code => `${location.origin}${location.pathname}?sala=${code}`;
+  const setUrl = code => { try { history.replaceState(null, "", code ? "?sala=" + code : location.pathname); } catch {} };
+  let toastTimer;
+  function toast(t) {
+    const el = $("toast");
+    el.textContent = t; el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.hidden = true, 3500);
+  }
+  function enter(code) {
+    store.set("name", myName); store.set("room", code);
+    busy = true; homeError = "";
+    setUrl(code);
+    Net.connect(code, { id: myId, name: myName }, { room: onRoom, error: onError, link: onLink, gone: onGone });
+  }
+  function onRoom(m) {
+    const was = net && g, before = was && { key: cardKey(g), phase: g.phase, over: g.phase === "over" };
+    net = m; g = m.g; busy = false;
+    until = m.left ? Date.now() + m.left : 0;
+    if (m.note) toast(m.note);
+    if (!g) { thief = tab = null; if (!editing) lobby(); return; }
+    editing = false;
+    if (g.phase === "over") {
+      if (!before?.over) { Sound.stop(); fx(g.winner === m.me ? "win" : "good"); scrollTo(0, 0); }
+      return play();
+    }
+    const key = cardKey(g), fresh = !before || before.key !== key;
+    if (draft.key !== key) { draft = { key, answers: {}, slot: null }; tab = null; }
+    if (myTurn() && g.phase === "place") { g.answers = draft.answers; g.slot = draft.slot; }
+    thief = canSteal() ? m.me : null;
+    if (g.phase === "reveal" && before?.phase !== "reveal") shown();
+    play();
+    if (fresh) {
+      if (g.phase !== "reveal") autoCry();
+      scrollTo(0, 0);
+      if (g.phase === "place") {
+        say(myTurn() ? "Te toca" : `Turno de ${R.active(g).name}`);
+        if (myTurn() && before) { navigator.vibrate?.(120); toast("¡Te toca!"); }
+      }
+    } else if (g.phase === "steal" && before.phase === "place" && thief !== null) navigator.vibrate?.(60);
+  }
+  function onError(t) { if (net) toast(t); homeError = t; }
+  function onLink(state) { document.body.classList.toggle("offline", !!net && state !== "ok"); }
+  function onGone() { // el servidor nos ha cerrado la puerta: no hay que reintentar
+    const t = homeError || "La partida ya no está disponible.";
+    leaveNet(); homeError = t; home();
+  }
+  function leaveNet() {
+    Net.close();
+    net = g = null; busy = editing = false; thief = tab = null; homeError = "";
+    store.set("room", null); setUrl(null); onLink("ok");
+  }
+  setInterval(() => { const el = $("left"); if (el) el.textContent = Math.max(0, Math.ceil((until - Date.now()) / 1000)); }, 250);
+
+  const hero = (text, extra = "") => `<header class="hero">
+      <div><h1>Pokster</h1><p>${text}</p>${extra}<button class="ghost" data-a="rules">Cómo se juega</button></div>
+      <div class="fan" aria-hidden="true">${[[1, 0], [25, 0], [150, 0]].map((c, i) => `<div class="card">${sprite(c, i === 1 ? "dark" : "")}<b>${i === 1 ? "#????" : num(c[0])}</b></div>`).join("")}</div>
+    </header>`;
+  const credits = `<footer>Juego de fans sin ánimo de lucro, sin relación con Nintendo, The Pokémon Company ni Hitster. Datos, dibujos y gritos de <a href="https://pokeapi.co">PokeAPI</a>.</footer>`;
+
+  function home() {
+    const nameField = `<label for="me">Tu nombre</label><input id="me" maxlength="16" autocomplete="nickname" value="${esc(myName)}">`;
+    const err = homeError ? `<p class="err" role="alert">${esc(homeError)}</p>` : "";
+    const code = codeDraft || invited;
+    app.className = "setup home";
+    app.innerHTML = hero("¿Va antes o después en la Pokédex? Coloca cada Pokémon en tu línea y sé el primero en reunir las cartas.") +
+      `<div class="panel doors">
+        <section class="online"><h2>Cada uno con su móvil</h2><p class="note">Crea una partida y comparte el código, o entra en la de otra persona.</p>
+          ${nameField}${err}
+          <button class="${code ? "" : "main"}" data-a="create">Crear partida</button>
+          <form id="joinf"><label for="code">Código de partida</label><div><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="BCDF" value="${esc(code)}">
+          <button class="${code ? "main" : ""}" id="join">Unirse</button></div></form></section>
+        <section><h2>En este dispositivo</h2><p class="note">En solitario contra tus fallos, o pasándoos el móvil entre 2 y 6 personas.</p><button data-a="local">Jugar aquí</button></section>
+      </div>` + credits;
+  }
+
+  function lobby() {
+    const host = net.me === net.host, c = net.cfg, n = net.players.length;
+    const qr = qrcode(0, "M");
+    qr.addData(roomUrl(net.code)); qr.make();
+    const list = [
+      c.gens.length === 9 ? "Todas las generaciones" : `Generaciones: ${c.gens.join(", ")}`,
+      `Entran: ${KINDS.filter(k => c.kinds.includes(k[0])).map(k => k[1].toLowerCase()).join(", ")}`,
+      `Pista: ${HINTS.find(h => h[0] === c.hint)[1].toLowerCase()}${c.cries || c.hint === "grito" ? ", con sonido" : ", sin sonido"}`,
+      c.asks.length ? `Mini retos: ${ASKS.filter(a => c.asks.includes(a[0])).map(a => a[1].toLowerCase()).join(", ")}` : "Sin mini retos",
+      `Gana quien reúna ${c.goal} cartas`];
+    app.className = "lobby";
+    app.innerHTML = `<header class="top"><h1>Pokster</h1><button class="ghost" data-a="rules">Reglas</button><button class="ghost" data-a="quit">Salir</button></header>
+      <div class="board"><section class="panel share"><h2>Código de la partida</h2><p class="code">${net.code}</p>
+        <div class="qr" role="img" aria-label="Código QR para entrar en la partida">${qr.createSvgTag({ scalable: true, margin: 2 })}</div>
+        <p class="note">Escanead el QR o entrad en ${esc(location.host)} y escribid el código.</p>
+        <button data-a="share">Compartir enlace</button></section>
+      <section class="panel linep"><h2>Jugadores (${n} de ${net.max})</h2>
+        <ul class="people">${net.players.map((p, i) => `<li><b>${esc(p.name)}</b><small>${[i === net.me && "tú", i === net.host && "organiza", !p.on && "sin conexión"].filter(Boolean).join(", ")}</small>${host && i !== net.me ? `<button class="x" data-a="kick" data-v="${i}" aria-label="Sacar a ${esc(p.name)}">×</button>` : ""}</li>`).join("")}</ul>
+        <h2>Ajustes</h2><ul class="opts">${list.map(t => `<li>${t}</li>`).join("")}</ul>
+        <div class="go">${host ? `<button data-a="edit">Cambiar ajustes</button><button class="main" data-a="begin" ${n < 2 ? "disabled" : ""}>${n < 2 ? "Esperando a más gente" : "Empezar partida"}</button>`
+          : `<p>Esperando a que ${esc(net.players[net.host].name)} empiece la partida…</p>`}</div></section></div>`;
+  }
+  const shareBox = () => open(`<h2 id="dlg-t">Invitar a la partida</h2><p class="code">${net.code}</p><p><input id="link" readonly value="${esc(roomUrl(net.code))}" aria-label="Enlace"></p><div class="go"><button data-a="close">Cerrar</button><button class="main" data-a="copy">Copiar enlace</button></div>`);
 
   // ---------- Preparar partida ----------
   const pick = (type, name, value, on, title, sub = "", off = false) =>
     `<label class="pick"><input type="${type}" name="${name}" id="${name}-${value}" value="${value}" ${on ? "checked" : ""} ${off ? "disabled" : ""}><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span></label>`;
 
+  let mode = "local"; // "local", "new" (crear sala) o "edit" (ajustes de una sala ya creada)
   function setup() {
-    const n = cfg.names.length, solo = n === 1, size = R.pool(dex, cfg).length, need = R.minPool(cfg);
-    const demo = [[1, 0], [25, 0], [150, 0]];
+    const local = mode === "local", n = cfg.names.length, solo = local && n === 1;
+    if (!local && !cfg.goal) cfg.goal = 10;
+    const size = R.pool(dex, cfg).length, need = R.minPool(local ? cfg : { ...cfg, names: Array(Math.max(2, net?.players.length || 0)) });
     app.className = "setup";
     app.innerHTML = `
-      <header class="hero">
-        <div><h1>Pokster</h1><p>¿Va antes o después en la Pokédex? Coloca cada Pokémon en tu línea y sé el primero en reunir ${cfg.goal || "todas las"} cartas.</p>
-          <button class="ghost" data-a="rules">Cómo se juega</button></div>
-        <div class="fan" aria-hidden="true">${demo.map((c, i) => `<div class="card">${sprite(c, i === 1 ? "dark" : "")}<b>${i === 1 ? "#????" : num(c[0])}</b></div>`).join("")}</div>
-      </header>
+      ${hero({ local: "Prepara la partida en este dispositivo.", new: "Elige cómo será la partida. Después te damos el código.", edit: `Ajustes de la sala ${net?.code}.` }[mode])}
       <form id="setup" class="panel">
-        <fieldset><legend>Jugadores</legend>
+        ${local ? `<fieldset><legend>Jugadores</legend>
           <div class="names">${cfg.names.map((x, i) => `<div><input id="name-${i}" maxlength="16" value="${esc(x)}" aria-label="Nombre del jugador ${i + 1}">${n > 1 ? `<button type="button" class="x" data-a="del" data-v="${i}" aria-label="Quitar a ${esc(x)}">×</button>` : ""}</div>`).join("")}
           ${n < 6 ? `<button type="button" class="add" data-a="add">Añadir jugador</button>` : ""}</div>
-          <p class="note">${solo ? "En solitario juegas contra tus fallos." : "Os pasáis el mismo dispositivo. Podéis robaros cartas."}</p></fieldset>
+          <p class="note">${solo ? "En solitario juegas contra tus fallos." : "Os pasáis el mismo dispositivo. Podéis robaros cartas."}</p></fieldset>` : ""}
         <fieldset><legend>Generaciones</legend>
           <div class="row">${GENS.map(([t, v], i) => `<button type="button" class="chip" data-a="gens" data-v="${i}" aria-pressed="${v.join() === cfg.gens.join()}">${t}</button>`).join("")}</div>
           <div class="picks gens">${R.REGIONS.map((r, i) => pick("checkbox", "gens", i + 1, cfg.gens.includes(i + 1), `${i + 1}.ª`, r)).join("")}</div></fieldset>
@@ -67,14 +174,13 @@
           <div class="picks">${[[5, "5", "Rápida"], [10, "10", "Como Hitster"], [15, "15", "Larga"], ...(solo ? [[0, "Sin fin", "A por el récord"]] : [])].map(([v, t, s]) => pick("radio", "goal", v, cfg.goal === v, t, s)).join("")}</div></fieldset>
         ${solo ? `<fieldset><legend>Fallos permitidos</legend><div class="picks">${[[1, "1"], [3, "3"], [5, "5"], [0, "Sin límite"]].map(([v, t]) => pick("radio", "lives", v, cfg.lives === v, t, "", !cfg.goal && !v)).join("")}</div></fieldset>` : ""}
         <div class="go"><p>${size < need ? `<strong>Solo hay ${size} Pokémon con estos filtros y hacen falta ${need}.</strong> Añade generaciones o formas.` : `<b>${size}</b> Pokémon en el mazo`}</p>
-          <button class="main" id="start" ${size < need ? "disabled" : ""}>Empezar partida</button></div>
-      </form>
-      <footer>Juego de fans sin ánimo de lucro, sin relación con Nintendo, The Pokémon Company ni Hitster. Datos, dibujos y gritos de <a href="https://pokeapi.co">PokeAPI</a>.</footer>`;
+          <button type="button" data-a="back">Volver</button><button class="main" id="start" ${size < need || busy ? "disabled" : ""}>${busy ? "Creando…" : { local: "Empezar partida", new: "Crear partida", edit: "Guardar ajustes" }[mode]}</button></div>
+      </form>` + credits;
   }
 
   function readSetup() {
     const vals = n => [...document.querySelectorAll(`[name=${n}]:checked`)].map(e => e.value);
-    cfg.names = cfg.names.map((x, i) => $("name-" + i)?.value ?? x);
+    if (mode === "local") cfg.names = cfg.names.map((x, i) => $("name-" + i)?.value ?? x);
     cfg.gens = vals("gens").map(Number);
     cfg.kinds = vals("kinds");
     if (cfg.hint !== "grito") cfg.cries = vals("cries").length > 0;
@@ -86,7 +192,7 @@
     fixCfg();
   }
   function fixCfg() {
-    if (cfg.names.length > 1 && !cfg.goal) cfg.goal = 10;
+    if ((mode !== "local" || cfg.names.length > 1) && !cfg.goal) cfg.goal = 10;
     if (!cfg.goal && !cfg.lives) cfg.lives = 3; // sin fin y sin fallos no acabaría nunca
     store.set("cfg", cfg);
   }
@@ -136,20 +242,20 @@
       ${fam.length > 1 ? `<div class="fam" aria-label="Línea evolutiva">${fam.map(r => `<div>${r.map(n => `<span class="${n === c[0] ? "me" : ""}">${sprite([n, 0], "", dex.get(n).es)}<small>${num(n)}</small></span>`).join("")}</div>`).join("<b>›</b>")}</div>` : `<p>No tiene evoluciones.</p>`}</div>`;
   }
 
+  const cardHtml = c => `<div class="card">${sprite(c)}<b>${num(c[0])}</b><small>${esc(dex.get(c[0]).es)}</small></div>`;
   function lineHtml() {
     const p = R.active(g), r = g.result, open = g.phase === "reveal", cards = open ? r.line : p.cards;
-    const card = c => `<div class="card">${sprite(c)}<b>${num(c[0])}</b><small>${esc(dex.get(c[0]).es)}</small></div>`;
     const ghost = (cls, text) => `<div class="card ${cls}">${g.hint === "imagen" || open ? sprite(g.current) : `<i class="q">?</i>`}<b>${open ? num(g.current[0]) : "#????"}</b><small>${esc(text)}</small></div>`;
     let h = "";
     for (let i = 0; i <= cards.length; i++) {
       const s = g.steals.find(x => x.slot === i);
-      if (g.slot === i) h += ghost(open ? (r.right ? "ok" : "ko") : "mine", open ? (r.right ? "¡Bien!" : "Aquí no") : g.phase === "steal" ? p.name : "¿Aquí?");
+      if (g.slot === i) h += ghost(open ? (r.right ? "ok" : "ko") : "mine", open ? (r.right ? "¡Bien!" : "Aquí no") : g.phase === "steal" || !myTurn() ? p.name : "¿Aquí?");
       else if (s) h += ghost(open ? (r.thief === s.p ? "ok" : "ko") : "thief", g.players[s.p].name);
-      else if (g.phase === "place" || (g.phase === "steal" && thief !== null)) {
+      else if ((g.phase === "place" && myTurn()) || (g.phase === "steal" && thief !== null)) {
         const a = cards[i - 1], b = cards[i];
         h += `<button class="slot" id="slot-${i}" data-a="slot" data-v="${i}" aria-label="${!a ? `Antes de ${num(b[0])}` : !b ? `Después de ${num(a[0])}` : `Entre ${num(a[0])} y ${num(b[0])}`}">+</button>`;
       }
-      if (cards[i]) h += card(cards[i]);
+      if (cards[i]) h += cardHtml(cards[i]);
     }
     return h;
   }
@@ -157,13 +263,19 @@
   function resultText() {
     const r = g.result, [a, b] = r.between, p = R.active(g);
     const where = a === null ? `antes de ${num(b)}` : b === null ? `después de ${num(a)}` : `entre ${num(a)} y ${num(b)}`;
-    const head = r.right ? "¡Bien colocado! La carta es tuya." : r.thief !== null ? `${g.players[r.thief].name} roba la carta: iba ${where}.` : `No era ahí: iba ${where}.`;
+    const head = r.right ? (myTurn() ? "¡Bien colocado! La carta es tuya." : `${p.name} acierta y se queda la carta.`) : net && r.thief === net.me ? `¡Has robado la carta! Iba ${where}.` : r.thief !== null ? `${g.players[r.thief].name} roba la carta: iba ${where}.` : `No era ahí: iba ${where}.`;
     const list = Object.entries(r.bonus).map(([k, ok]) => `${ASKS.find(x => x[0] === k)[1]} ${ok ? "✓" : "✗"}`).join(" · ");
     return { head, list, solo: g.players.length === 1 && g.cfg.lives ? `Fallos: ${p.fails} de ${g.cfg.lives}` : "" };
   }
 
   function barHtml() {
-    const p = R.active(g);
+    const p = R.active(g), jump = net && net.me === net.host && !myTurn() ? `<button data-a="jump">Saltar turno</button>` : "";
+    if (net && g.phase === "place" && !myTurn()) return `<p>${esc(p.name)} está pensando dónde va.${g.players[net.me].tokens ? " Prepárate por si quieres robarle." : ""}</p>${jump}`;
+    if (net && g.phase === "steal") {
+      const time = `<b class="time"><span id="left">${Math.max(0, Math.ceil((until - Date.now()) / 1000))}</span> s</b>`;
+      return canSteal() ? `<p>¿Crees que <b>${esc(p.name)}</b> falla? Toca otro hueco para robar (1 ball). ${time}</p><button class="main" id="ok" data-a="pass">No robar</button>`
+        : `<p>Esperando por si alguien roba… ${time}</p>`;
+    }
     if (g.phase === "place") return `
       <button data-a="skip" id="skip" ${p.tokens < 1 ? "disabled" : ""}>Cambiar carta <small>1 ball</small></button>
       <button data-a="buy" id="buy" ${p.tokens < R.BUY_COST ? "disabled" : ""}>Carta gratis <small>${R.BUY_COST} balls</small></button>
@@ -174,25 +286,27 @@
         : `<p>${who.length ? `¿Alguien cree que ${esc(p.name)} falla? Robar cuesta 1 ball.` : "No quedan más robos."}</p>${who.map(i => `<button data-a="thief" id="th-${i}" data-v="${i}">Roba ${esc(g.players[i].name)}</button>`).join("")}<button class="main" id="ok" data-a="reveal">Revelar</button>`;
     }
     const t = resultText();
-    return `<p class="${g.result.right ? "yes" : "no"}"><b>${esc(t.head)}</b>${t.list || t.solo ? `<br>${[t.list, t.solo].filter(Boolean).join(" · ")}` : ""}</p><button class="main" id="ok" data-a="next">Siguiente</button>`;
+    return `<p class="${g.result.right || (net && g.result.thief === net.me) ? "yes" : "no"}"><b>${esc(t.head)}</b>${t.list || t.solo ? `<br>${[t.list, t.solo].filter(Boolean).join(" · ")}` : ""}</p>${!net || myTurn() || net.me === net.host ? `<button class="main" id="ok" data-a="next">Siguiente</button>` : `<small>${esc(p.name)} pasa al siguiente</small>`}`;
   }
 
   function play() {
     if (g.phase === "over") return end();
+    const own = net && !myTurn() ? g.players[net.me] : null;
     const p = R.active(g), focus = document.activeElement?.id, caret = document.activeElement?.selectionStart;
     app.className = "play " + g.phase;
     app.innerHTML = `
-      <header class="top"><h1>Pokster</h1>
+      <header class="top"><h1>Pokster</h1>${net ? `<button class="ghost" data-a="invite">Sala ${net.code}</button>` : ""}
         <button class="ghost" data-a="mute" id="mute" aria-pressed="${mute}">${mute ? "Activar sonido" : "Silenciar"}</button>
         <button class="ghost" data-a="rules">Reglas</button><button class="ghost" data-a="quit">Salir</button></header>
-      <ul class="players">${g.players.map((x, i) => `<li class="${i === g.turn ? "on" : ""}"><b>${esc(x.name)}</b>
+      <ul class="players">${g.players.map((x, i) => `<li class="${i === g.turn ? "on" : ""}${net && !net.players[i].on ? " away" : ""}"><b>${esc(x.name)}${net?.me === i ? " (tú)" : ""}</b>
         <span class="count">${x.cards.length}${g.cfg.goal ? `<small>/${g.cfg.goal}</small>` : ""}</span>
         <span class="balls" role="img" aria-label="${x.tokens} Poké Balls y ${x.mini} puntos">${Array.from({ length: R.MAX_TOKENS }, (_, k) => ball(k < x.tokens)).join("")}
         ${g.cfg.asks.length ? `<em>${"●".repeat(x.mini)}${"○".repeat(R.MINI_PER_TOKEN - x.mini)}</em>` : ""}</span></li>`).join("")}</ul>
       <div class="board">
         <section class="panel dexp"><div class="lens" aria-hidden="true"><i></i><i></i><i></i><i></i></div>${screenHtml()}</section>
-        <section class="panel linep"><h2>${g.players.length > 1 ? `Línea de ${esc(p.name)}` : "Tu línea"}</h2><p class="note">De menor a mayor número de Pokédex.</p><div class="line">${lineHtml()}</div></section>
-        ${g.phase === "place" && g.cfg.asks.length ? `<div class="panel asksp">${asksHtml()}</div>` : ""}
+        <section class="panel linep"><h2>${net ? (myTurn() ? "Te toca: tu línea" : `Turno de ${esc(p.name)}`) : g.players.length > 1 ? `Línea de ${esc(p.name)}` : "Tu línea"}</h2><p class="note">De menor a mayor número de Pokédex.</p><div class="line">${lineHtml()}</div>
+          ${own ? `<div class="own"><h2>Tu línea</h2><div class="line">${own.cards.map(cardHtml).join("")}</div></div>` : ""}</section>
+        ${g.phase === "place" && g.cfg.asks.length && myTurn() ? `<div class="panel asksp">${asksHtml()}</div>` : ""}
       </div>
       <div class="bar"><div>${barHtml()}</div></div>`;
     const el = focus && $(focus);
@@ -214,11 +328,12 @@
     }
     const top = [...(w ? [w] : []), ...g.players.filter(x => x !== w).sort((a, b) => b.cards.length - a.cards.length)];
     app.className = "end";
-    app.innerHTML = `<header class="hero"><div><h1>${w ? (solo ? "¡Has ganado!" : `¡Gana ${esc(w.name)}!`) : solo ? "Se acabó" : "Fin de la partida"}</h1>
+    app.innerHTML = `<header class="hero"><div><h1>${w ? (solo ? "¡Has ganado!" : net && g.winner === net.me ? "¡Has ganado!" : `¡Gana ${esc(w.name)}!`) : solo ? "Se acabó" : "Fin de la partida"}</h1>
       <p>${w ? `${w.cards.length} Pokémon bien ordenados.` : `${solo ? `Has reunido ${count(me.cards.length, "carta", "cartas")}.` : "No quedan cartas en el mazo."}`} ${rec}</p></div></header>
       <section class="panel">${top.map(x => `<article><h2>${esc(x.name)}</h2><p>${count(x.cards.length, "carta", "cartas")} · ${count(x.hits, "acierto", "aciertos")} · ${count(x.fails, "fallo", "fallos")} · ${count(x.bonus, "reto", "retos")}${solo ? "" : ` · ${count(x.steals, "robo", "robos")}`}</p>
       <div class="line">${x.cards.map(c => `<div class="card">${sprite(c)}<b>${num(c[0])}</b><small>${esc(dex.get(c[0]).es)}</small></div>`).join("")}</div></article>`).join("")}
-      <div class="go"><button data-a="home">Cambiar ajustes</button><button class="main" data-a="again">Otra partida</button></div></section>`;
+      <div class="go">${net ? `<button data-a="quit">Salir</button>${net.me === net.host ? `<button class="main" data-a="tolobby">Volver a la sala</button>` : `<p>Esperando a que ${esc(net.players[net.host].name)} prepare otra partida…</p>`}`
+        : `<button data-a="local">Cambiar ajustes</button><button class="main" data-a="again">Otra partida</button>`}</div></section>`;
   }
 
   // ---------- Diálogos ----------
@@ -230,6 +345,7 @@
     <li>Si aciertas el hueco, te quedas la carta. Si fallas, se descarta.</li>
     <li>Con varios jugadores, los demás pueden gastar 1 Poké Ball para señalar otro hueco. Si tú fallas y ellos aciertan, se llevan la carta.</li>
     <li>Gana quien llega antes a las cartas acordadas: 10 en la partida normal, contando la inicial.</li></ol>
+    <p><b>Cada uno con su móvil:</b> cuando alguien coloca su carta, los demás tienen 25 segundos para robar o pasar. Se puede entrar con el código aunque la partida haya empezado.</p>
     <p><b>Poké Balls</b> (máximo 5): 1 cambia el Pokémon, 1 intenta robar y 3 dan una carta ya colocada.</p>
     <p>En Región cuenta la de su generación, también para las formas regionales. En Tipo basta con acertar uno.</p>
     <div class="go"><button class="main" data-a="close">Entendido</button></div>`);
@@ -237,8 +353,8 @@
   // ---------- Acciones ----------
   function shown() {
     Sound.stop();
-    fx(g.result.right ? "good" : "bad");
-    if (g.result.gained > 0 && !mute) setTimeout(() => fx("coin"), 350);
+    fx(g.result.right || (net && g.result.thief === net.me) ? "good" : "bad");
+    if (g.result.gained > 0 && myTurn() && !mute) setTimeout(() => fx("coin"), 350);
     setTimeout(() => { if (g?.phase === "reveal") autoCry(); }, 650);
     say(`${dex.get(g.current[0]).es}, ${num(g.current[0])}. ${resultText().head}`);
     tab = thief = null;
@@ -250,29 +366,57 @@
     gens(v) { readSetup(); cfg.gens = [...GENS[v][1]]; fixCfg(); setup(); },
     cry,
     mute() { mute = !mute; store.set("mute", mute); if (mute) Sound.stop(); play(); },
-    quit: () => open(`<h2 id="dlg-t">¿Salir de la partida?</h2><p>Se perderá el progreso.</p><div class="go"><button data-a="close">Seguir jugando</button><button class="main" data-a="home">Salir</button></div>`),
-    home() { if (dlg.open) dlg.close(); Sound.stop(); g = null; save(); setup(); scrollTo(0, 0); },
+    quit: () => open(`<h2 id="dlg-t">¿Salir de la partida?</h2><p>${!net ? "Se perderá el progreso." : g && g.phase !== "over" ? "Los demás siguen jugando. Puedes volver a entrar con el mismo código." : "Puedes volver a entrar con el mismo código."}</p><div class="go"><button data-a="close">Quedarme</button><button class="main" data-a="home">Salir</button></div>`),
+    home() { if (dlg.open) dlg.close(); Sound.stop(); if (net) leaveNet(); g = null; save(); home(); scrollTo(0, 0); },
+    local() { Sound.stop(); g = null; save(); mode = "local"; setup(); scrollTo(0, 0); },
+    create() { if (!nameReady()) return; mode = "new"; setup(); scrollTo(0, 0); },
+    back() { readSetup(); if (mode === "edit") { editing = false; lobby(); } else home(); scrollTo(0, 0); },
+    edit() { editing = true; cfg = { ...cfg, ...net.cfg, names: cfg.names, lives: cfg.lives }; mode = "edit"; setup(); scrollTo(0, 0); },
+    begin: () => Net.send({ t: "start" }),
+    tolobby: () => Net.send({ t: "lobby" }),
+    kick: v => Net.send({ t: "kick", i: +v }),
+    pass: () => Net.send({ t: "pass" }),
+    jump: () => open(`<h2 id="dlg-t">¿Saltar el turno de ${esc(R.active(g).name)}?</h2><p>Úsalo si se ha ido o no contesta. Se descarta este Pokémon.</p><div class="go"><button data-a="close">Esperar</button><button class="main" data-a="dojump" data-v="${g.turn}">Saltar turno</button></div>`),
+    dojump(v) { dlg.close(); Net.send({ t: "skipTurn", turn: +v }); },
+    invite: shareBox,
+    async share() {
+      if (!navigator.share) return shareBox();
+      try { await navigator.share({ title: "Pokster", text: `Únete a mi partida de Pokster con el código ${net.code}`, url: roomUrl(net.code) }); }
+      catch (e) { if (e.name !== "AbortError") shareBox(); }
+    },
+    async copy() {
+      try { await navigator.clipboard.writeText($("link").value); dlg.close(); toast("Enlace copiado"); }
+      catch { $("link").select(); }
+    },
     again: start,
     tab(v) { tab = tab === v ? null : v; play(); if (tab === "nombre") $("guess").focus(); },
-    answer(v) { g.answers[tab] = g.answers[tab] === +v ? undefined : +v; save(); play(); },
+    answer(v) { if (net) draft.answers = g.answers; g.answers[tab] = g.answers[tab] === +v ? undefined : +v; save(); play(); },
     slot(v) {
       fx("tap");
+      if (net) {
+        if (g.phase === "steal") return Net.send({ t: "steal", slot: +v });
+        draft.slot = g.slot = +v;
+        Net.send({ t: "slot", slot: +v });
+        play();
+        return $("ok").focus({ preventScroll: true });
+      }
       if (g.phase === "place") g.slot = +v;
       else if (R.steal(g, thief, +v)) thief = null;
       save(); play();
       if (g.phase === "place") $("ok").focus({ preventScroll: true });
     },
-    skip() { if (R.skip(dex, g)) { tab = null; save(); play(); autoCry(); say("Pokémon nuevo"); } },
+    skip() { if (net) return Net.send({ t: "skip" }); if (R.skip(dex, g)) { tab = null; save(); play(); autoCry(); say("Pokémon nuevo"); } },
     buy() {
+      if (net) { draft.slot = null; return Net.send({ t: "buy" }); }
       const c = R.buy(g);
       if (!c) return;
       save(); fx(g.phase === "over" ? "win" : "coin"); play();
       say(`Has conseguido a ${dex.get(c[0]).es}, ${num(c[0])}`);
     },
-    confirm() { if (R.confirm(dex, g)) { save(); if (g.phase === "reveal") shown(); play(); } },
+    confirm() { if (net) return Net.send({ t: "confirm", slot: g.slot, answers: g.answers }); if (R.confirm(dex, g)) { save(); if (g.phase === "reveal") shown(); play(); } },
     thief(v) { thief = v === undefined ? null : +v; play(); },
     reveal() { R.reveal(dex, g); save(); shown(); play(); },
-    next() { R.next(dex, g); save(); play(); if (g.phase === "over") { Sound.stop(); fx(g.winner !== null ? "win" : "bad"); } else autoCry(); scrollTo(0, 0); },
+    next() { if (net) return Net.send({ t: "next", round: g.round, turn: g.turn }); R.next(dex, g); save(); play(); if (g.phase === "over") { Sound.stop(); fx(g.winner !== null ? "win" : "bad"); } else autoCry(); scrollTo(0, 0); },
   };
   document.addEventListener("click", e => {
     const b = e.target.closest("[data-a]");
@@ -284,15 +428,45 @@
       const t = $("tab-nombre");
       t.className = e.target.value ? "set" : "";
       t.querySelector("small").textContent = e.target.value || "+1 Poké Ball";
-    } else if (e.target.id.startsWith("name-")) readSetup();
+    } else if (e.target.id === "me") myName = e.target.value;
+    else if (e.target.id === "code") codeDraft = e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, "");
+    else if (e.target.id.startsWith("name-")) readSetup();
   });
   document.addEventListener("change", e => {
     if (!e.target.closest("#setup") || e.target.id.startsWith("name-")) return;
     readSetup(); setup(); $(e.target.id)?.focus({ preventScroll: true });
   });
-  document.addEventListener("submit", e => { e.preventDefault(); readSetup(); start(); });
+  function nameReady() {
+    myName = $("me").value.trim();
+    if (myName) return store.set("name", myName), true;
+    homeError = "Escribe tu nombre para entrar."; home(); $("me").focus();
+  }
+  async function create() {
+    busy = true; setup();
+    try {
+      const r = await fetch("api/rooms", { method: "POST", body: JSON.stringify(cfg) });
+      if (!r.ok) throw 0;
+      enter((await r.json()).code);
+    } catch { busy = false; homeError = "No se pudo crear la partida. Comprueba tu conexión e inténtalo otra vez."; home(); }
+  }
+  document.addEventListener("submit", e => {
+    e.preventDefault();
+    if (busy) return;
+    if (e.target.id === "joinf") {
+      if (!nameReady()) return;
+      const code = $("code").value;
+      if (code.length < 4) { homeError = "El código tiene 4 letras."; home(); return $("code").focus(); }
+      enter(code);
+      $("join").textContent = "Entrando…";
+      return;
+    }
+    readSetup();
+    if (mode === "local") return start();
+    if (mode === "new") return create();
+    editing = false; Net.send({ t: "cfg", cfg }); lobby();
+  });
   document.addEventListener("keydown", e => {
-    if (!g || dlg.open || g.phase !== "place" || e.target.id === "guess") return;
+    if (!g || dlg.open || g.phase !== "place" || !myTurn() || e.target.id === "guess") return;
     const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (!d) return;
     e.preventDefault();
@@ -300,5 +474,8 @@
     acts.slot(g.slot === null ? (d > 0 ? 0 : max) : Math.max(0, Math.min(max, g.slot + d)));
   });
 
-  g ? play() : setup();
+  const back = store.get("room", null);
+  if (back && myName && (!invited || invited === back)) { g = null; home(); enter(back); }
+  else if (invited) { g = null; home(); }
+  else g ? play() : home();
 }
