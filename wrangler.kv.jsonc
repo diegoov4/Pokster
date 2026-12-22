@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pokster",
+  "main": "worker/kv.js",
+  "compatibility_date": "2026-11-01",
+  "kv_namespaces": [{ "binding": "FILES", "id": "b6347ba945f74a3d94fef54a1ebc0e2a" }],
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "observability": { "enabled": true }
+}
