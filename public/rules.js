@@ -5,7 +5,11 @@
   const MAX_TOKENS = 5, START_TOKENS = 2, TEAM_TOKENS = 3, MINI_PER_TOKEN = 3, BUY_COST = 3;
   const DEFAULTS = {
     names: ["Jugador 1"], gens: [1, 2, 3, 4, 5, 6, 7, 8, 9], kinds: ["base", "regional", "mega", "gmax", "forma"],
-    hint: "imagen", cries: true, asks: ["nombre", "region", "tipo", "fase"], goal: 10, lives: 3, coop: false,
+    hint: "imagen", cries: true, asks: ["nombre", "region", "tipo", "fase"], goal: 10, lives: 3, coop: false, bots: 1, level: "normal",
+  };
+  // La máquina "recuerda" el número con un error (según el rango de la partida), acierta retos y se anima a robar.
+  const LEVELS = {
+    facil: { blur: 0.24, know: 0.25, dare: 0.3 }, normal: { blur: 0.12, know: 0.45, dare: 0.5 }, dificil: { blur: 0.04, know: 0.75, dare: 0.8 },
   };
 
   // Convierte las filas compactas de data/pokemon.js en un índice por número.
@@ -223,6 +227,32 @@
     return true;
   }
 
+  function guess(dex, g, level, rng) {
+    const all = [...dex.values()].filter(p => g.cfg.gens.includes(p.gen)).map(p => p.n);
+    const bell = Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+    const n = g.current[0] + bell * LEVELS[level].blur * (all.at(-1) - all[0]);
+    return active(g).cards.filter(c => c[0] < n).length;
+  }
+
+  // Jugada de la máquina: hueco y respuestas a los mini retos.
+  function botPlay(dex, g, level, rng = Math.random) {
+    const [n, f] = g.current, mon = dex.get(n), any = a => a[Math.floor(rng() * a.length)];
+    const right = { nombre: mon.es, region: mon.gen, tipo: mon.forms[f].types[0], fase: stage(dex, n) };
+    const other = { nombre: "", region: any(g.cfg.gens), tipo: 1 + Math.floor(rng() * 18), fase: Math.floor(rng() * 4) };
+    g.answers = {};
+    for (const k of g.cfg.asks) g.answers[k] = rng() < LEVELS[level].know ? right[k] : other[k];
+    g.slot = guess(dex, g, level, rng);
+  }
+
+  // La máquina roba si cree que la carta va en otro hueco y se atreve.
+  function botSteal(dex, g, i, level, rng = Math.random) {
+    const slot = guess(dex, g, level, rng);
+    return slot !== g.slot && rng() < LEVELS[level].dare && steal(g, i, slot);
+  }
+
+  // Compra carta si le sobran balls o si con ella gana.
+  const botBuys = g => active(g).tokens >= MAX_TOKENS || (active(g).tokens >= BUY_COST && active(g).cards.length === g.cfg.goal - 1);
+
   // Deja una configuración recibida de fuera en valores válidos.
   function cleanCfg(c) {
     const list = (v, ok, d) => { const r = ok.filter(x => Array.isArray(v) && v.includes(x)); return r.length ? r : d; };
@@ -237,7 +267,7 @@
   }
 
   const api = { REGIONS, STAGES, MAX_TOKENS, MINI_PER_TOKEN, BUY_COST, DEFAULTS, readDex, stage, family, nameOk, pool,
-    minPool, create, fits, active, skip, buy, rivals, freeSlots, confirm, steal, reveal, next, skipTurn, join, cleanCfg };
+    minPool, create, fits, active, skip, buy, rivals, freeSlots, confirm, steal, reveal, next, skipTurn, join, cleanCfg, botPlay, botSteal, botBuys };
   globalThis.Rules = api;
   if (typeof module !== "undefined") module.exports = api;
 })();

@@ -127,3 +127,25 @@ test("la configuración que llega de fuera queda siempre válida", () => {
   assert.equal(R.cleanCfg({ goal: 0, coop: true, lives: 0 }).goal, 10);
   assert.equal(R.cleanCfg({ goal: 0, coop: true, lives: 3 }).goal, 0);
 });
+
+test("la máquina acierta más cuanto más nivel, y sus partidas terminan", () => {
+  const rate = {};
+  for (const level of ["facil", "normal", "dificil"]) {
+    let hits = 0, all = 0;
+    for (let s = 1; s <= 60; s++) {
+      const rng = seeded(s * 31), g = R.create(dex, cfg({ names: ["a", "b", "c"] }), rng);
+      for (let k = 0; g.phase !== "over"; k++) {
+        assert.ok(k < 500);
+        if (R.botBuys(g)) { R.buy(g, rng); if (g.phase === "over") break; }
+        R.botPlay(dex, g, level, rng);
+        R.confirm(dex, g);
+        if (g.phase === "steal") { for (const i of R.rivals(g)) R.botSteal(dex, g, i, level, rng); R.reveal(dex, g); }
+        all++; if (g.result.right) hits++;
+        R.next(dex, g, rng);
+      }
+    }
+    rate[level] = hits / all;
+  }
+  console.log("aciertos", rate);
+  assert.ok(rate.facil < rate.normal - 0.08 && rate.normal < rate.dificil - 0.08);
+});

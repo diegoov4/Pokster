@@ -157,3 +157,4 @@ dialog::backdrop{background:#000a}dialog ol{padding-left:22px}dialog li{margin-b
 .slot.voted{border-style:solid;background:var(--lcd);font-weight:900}
 .votes{margin-top:18px}.votes ul{list-style:none;margin:8px 0 0;padding:0}
 .players .on:has(+.mates){flex-basis:250px}.players .mates{flex-basis:200px}
+.doors .next{margin-top:14px;padding-top:18px;border-top:2px solid var(--line)}

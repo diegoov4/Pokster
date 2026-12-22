@@ -5,7 +5,10 @@ Juego de navegador al estilo de Hitster, pero con Pokémon: coloca cada carta en
 ## Jugar
 
 - **Cada uno con su móvil:** alguien crea la partida y comparte el código de 4 letras, el enlace o el QR. De 2 a 8 personas.
-- **En un solo dispositivo:** en solitario o pasándoos el móvil, de 1 a 6 personas. Este modo también funciona abriendo `public/index.html`.
+- **Un jugador:** contra 1 a 3 rivales de la máquina, en tres niveles, o tú solo a por tu récord.
+- **Un móvil para todos:** de 2 a 6 personas, pasándoos el dispositivo.
+
+Los dos últimos también funcionan abriendo `public/index.html`.
 
 ## Desarrollo
 
