@@ -2,10 +2,10 @@
 (() => {
   const REGIONS = ["Kanto", "Johto", "Hoenn", "Sinnoh", "Teselia", "Kalos", "Alola", "Galar / Hisui", "Paldea"];
   const STAGES = ["No evoluciona", "1.ª fase", "2.ª fase", "3.ª fase"];
-  const MAX_TOKENS = 5, START_TOKENS = 2, MINI_PER_TOKEN = 3, BUY_COST = 3;
+  const MAX_TOKENS = 5, START_TOKENS = 2, TEAM_TOKENS = 3, MINI_PER_TOKEN = 3, BUY_COST = 3;
   const DEFAULTS = {
     names: ["Jugador 1"], gens: [1, 2, 3, 4, 5, 6, 7, 8, 9], kinds: ["base", "regional", "mega", "gmax", "forma"],
-    hint: "imagen", cries: true, asks: ["nombre", "region", "tipo", "fase"], goal: 10, lives: 3,
+    hint: "imagen", cries: true, asks: ["nombre", "region", "tipo", "fase"], goal: 10, lives: 3, coop: false,
   };
 
   // Convierte las filas compactas de data/pokemon.js en un índice por número.
@@ -59,7 +59,7 @@
     }
     return out;
   }
-  const minPool = cfg => cfg.names.length * ((cfg.goal || 10) + 2) + 5;
+  const minPool = cfg => (cfg.coop ? 1 : cfg.names.length) * ((cfg.goal || 10) + 2) + 5;
 
   function shuffle(a, rng) {
     for (let i = a.length - 1; i > 0; i--) {
@@ -74,8 +74,10 @@
     const deck = shuffle(pool(dex, cfg).map(([n, f]) => [n, f[Math.floor(rng() * f.length)]]), rng);
     const g = {
       v: 1, cfg, deck, discard: [], turn: 0, round: 1, phase: "place", steals: [], answers: {}, slot: null,
-      players: cfg.names.map(name => newcomer(name, deck.pop())),
+      players: cfg.names.map(name => newcomer(name, cfg.coop ? null : deck.pop())),
     };
+    // En cooperativo la línea, las balls y los fallos son del equipo; cada jugador solo guarda sus aciertos.
+    if (cfg.coop) g.team = { ...newcomer("Equipo", deck.pop()), tokens: TEAM_TOKENS };
     deal(dex, g, rng);
     return g;
   }
@@ -103,7 +105,7 @@
     cards.splice(i, 0, card);
     return i;
   }
-  const active = g => g.players[g.turn];
+  const active = g => g.team || g.players[g.turn];
   const won = (g, p) => g.cfg.goal > 0 && p.cards.length >= g.cfg.goal;
   function finish(g, winner) { g.phase = "over"; g.winner = winner; }
 
@@ -125,11 +127,11 @@
     p.tokens -= BUY_COST;
     insert(p.cards, card);
     g.slot = null;
-    if (won(g, p)) finish(g, g.turn);
+    if (won(g, p)) finish(g, g.team ? "team" : g.turn);
     return card;
   }
 
-  const rivals = g => g.players.map((_, i) => i).filter(i =>
+  const rivals = g => g.team ? [] : g.players.map((_, i) => i).filter(i =>
     i !== g.turn && g.players[i].tokens > 0 && !g.steals.some(s => s.p === i));
   const freeSlots = g => active(g).cards.length - g.steals.length;
 
@@ -164,7 +166,8 @@
     const good = Object.keys(bonus).filter(k => bonus[k]);
     const before = p.tokens * MINI_PER_TOKEN + p.mini;
     reward(p, good.includes("nombre") ? 1 : 0, good.filter(k => k !== "nombre").length);
-    p.bonus += good.length;
+    const scorers = g.team ? [p, g.players[g.turn]] : [p];
+    for (const x of scorers) x.bonus += good.length;
 
     const right = fits(p.cards, g.slot, n);
     const at = p.cards.filter(c => c[0] < n).length;
@@ -173,7 +176,8 @@
       between: [p.cards[at - 1]?.[0] ?? null, p.cards[at]?.[0] ?? null], line: p.cards.slice(),
     };
     const thief = right ? null : g.steals.find(s => fits(p.cards, s.slot, n));
-    if (right) { insert(p.cards, g.current); p.hits++; } else p.fails++;
+    if (right) insert(p.cards, g.current);
+    for (const x of scorers) x[right ? "hits" : "fails"]++;
     if (thief) { r.thief = thief.p; insert(g.players[thief.p].cards, g.current); g.players[thief.p].steals++; }
     if (!right && !thief) g.discard.push(g.current);
     g.phase = "reveal";
@@ -181,6 +185,11 @@
 
   function next(dex, g, rng = Math.random) {
     if (g.phase !== "reveal") return;
+    if (g.team) {
+      if (won(g, g.team)) return finish(g, "team");
+      if (g.cfg.lives && g.team.fails >= g.cfg.lives) return finish(g, null);
+      return pass(dex, g, rng);
+    }
     const i = g.players.findIndex(p => won(g, p));
     if (i >= 0) return finish(g, i);
     if (g.players.length === 1 && g.cfg.lives && g.players[0].fails >= g.cfg.lives) return finish(g, null);
@@ -202,12 +211,13 @@
     return true;
   }
 
-  const newcomer = (name, card) => ({ name, tokens: START_TOKENS, mini: 0, cards: [card], fails: 0, hits: 0, bonus: 0, steals: 0 });
+  const newcomer = (name, card) => ({ name, tokens: START_TOKENS, mini: 0, cards: card ? [card] : [], fails: 0, hits: 0, bonus: 0, steals: 0 });
 
   // Alguien entra con la partida empezada: recibe su carta y sus balls y juega cuando le toque.
   function join(g, name, rng = Math.random) {
-    const card = g.phase !== "over" && draw(g, rng);
-    if (!card) return false;
+    if (g.phase === "over") return false;
+    const card = g.team ? null : draw(g, rng);
+    if (!g.team && !card) return false;
     g.players.push(newcomer(name, card));
     g.cfg.names.push(name);
     return true;
@@ -218,10 +228,11 @@
     const list = (v, ok, d) => { const r = ok.filter(x => Array.isArray(v) && v.includes(x)); return r.length ? r : d; };
     const one = (v, ok, d) => ok.includes(v) ? v : d;
     c = c && typeof c === "object" ? c : {};
+    const coop = c.coop === true, lives = coop ? one(c.lives, [1, 3, 5, 0], 3) : 0;
     return {
       names: [], gens: list(c.gens, DEFAULTS.gens, DEFAULTS.gens), kinds: list(c.kinds, DEFAULTS.kinds, DEFAULTS.kinds),
       hint: one(c.hint, ["imagen", "silueta", "grito", "mezcla"], "imagen"), cries: c.cries !== false,
-      asks: list(c.asks, DEFAULTS.asks, []), goal: one(c.goal, [5, 10, 15], 10), lives: 0,
+      asks: list(c.asks, DEFAULTS.asks, []), goal: one(c.goal, lives ? [5, 10, 15, 0] : [5, 10, 15], 10), lives, coop,
     };
   }
 

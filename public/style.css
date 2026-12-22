@@ -149,3 +149,11 @@ dialog::backdrop{background:#000a}dialog ol{padding-left:22px}dialog li{margin-b
   .doors section+section{border-left:0;padding-left:0;border-top:2px solid var(--line);padding-top:22px}
   .top h1:has(~ [data-a=invite]){display:none}.top:has([data-a=invite]) button{flex:1 1 auto}
 }
+
+/* Cooperativo */
+.players .mates{display:flex;flex-wrap:wrap;gap:6px;max-width:none;flex-grow:3}
+.mates span{padding:4px 12px;border-radius:99px;font-weight:700}
+.mates .now{background:var(--gold);color:#1c181b}
+.slot.voted{border-style:solid;background:var(--lcd);font-weight:900}
+.votes{margin-top:18px}.votes ul{list-style:none;margin:8px 0 0;padding:0}
+.players .on:has(+.mates){flex-basis:250px}.players .mates{flex-basis:200px}

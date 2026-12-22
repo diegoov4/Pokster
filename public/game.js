@@ -40,6 +40,7 @@
   let myId = store.get("id", null);
   if (!myId) { myId = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join(""); store.set("id", myId); }
   const myTurn = () => !net || net.me === g.turn;
+  const turnName = () => g.players[g.turn].name;
   const cardKey = x => [x.round, x.turn, ...(x.current || [])].join("-");
   const canSteal = () => net && g.phase === "steal" && !net.passed.includes(net.me) && R.rivals(g).includes(net.me) && R.freeSlots(g) > 0;
   const roomUrl = code => `${location.origin}${location.pathname}?sala=${code}`;
@@ -64,13 +65,18 @@
     if (m.note) toast(m.note);
     if (!g) { thief = tab = null; if (!editing) lobby(); return; }
     editing = false;
+    if (g.phase !== "over") counted = "";
     if (g.phase === "over") {
-      if (!before?.over) { Sound.stop(); fx(g.winner === m.me ? "win" : "good"); scrollTo(0, 0); }
+      if (!before?.over) { Sound.stop(); fx(g.winner === m.me || g.winner === "team" ? "win" : g.team ? "bad" : "good"); scrollTo(0, 0); }
       return play();
     }
     const key = cardKey(g), fresh = !before || before.key !== key;
     if (draft.key !== key) { draft = { key, answers: {}, slot: null }; tab = null; }
-    if (myTurn() && g.phase === "place") { g.answers = draft.answers; g.slot = draft.slot; }
+    if (myTurn() && g.phase === "place") g.slot = draft.slot;
+    if (g.phase === "place") {
+      if (!g.team) { if (myTurn()) g.answers = draft.answers; }
+      else if (!fresh && document.activeElement?.id === "guess") g.answers.nombre = $("guess").value; // no pisar lo que se escribe
+    }
     thief = canSteal() ? m.me : null;
     if (g.phase === "reveal" && before?.phase !== "reveal") shown();
     play();
@@ -78,7 +84,7 @@
       if (g.phase !== "reveal") autoCry();
       scrollTo(0, 0);
       if (g.phase === "place") {
-        say(myTurn() ? "Te toca" : `Turno de ${R.active(g).name}`);
+        say(myTurn() ? "Te toca" : g.team ? `Decide ${turnName()}` : `Turno de ${turnName()}`);
         if (myTurn() && before) { navigator.vibrate?.(120); toast("¡Te toca!"); }
       }
     } else if (g.phase === "steal" && before.phase === "place" && thief !== null) navigator.vibrate?.(60);
@@ -107,7 +113,7 @@
     const err = homeError ? `<p class="err" role="alert">${esc(homeError)}</p>` : "";
     const code = codeDraft || invited;
     app.className = "setup home";
-    app.innerHTML = hero("¿Va antes o después en la Pokédex? Coloca cada Pokémon en tu línea y sé el primero en reunir las cartas.") +
+    app.innerHTML = hero("¿Va antes o después en la Pokédex? Coloca cada Pokémon en tu línea y sé el primero en reunir las cartas, o jugad en equipo.") +
       `<div class="panel doors">
         <section class="online"><h2>Cada uno con su móvil</h2><p class="note">Crea una partida y comparte el código, o entra en la de otra persona.</p>
           ${nameField}${err}
@@ -127,7 +133,7 @@
       `Entran: ${KINDS.filter(k => c.kinds.includes(k[0])).map(k => k[1].toLowerCase()).join(", ")}`,
       `Pista: ${HINTS.find(h => h[0] === c.hint)[1].toLowerCase()}${c.cries || c.hint === "grito" ? ", con sonido" : ", sin sonido"}`,
       c.asks.length ? `Mini retos: ${ASKS.filter(a => c.asks.includes(a[0])).map(a => a[1].toLowerCase()).join(", ")}` : "Sin mini retos",
-      `Gana quien reúna ${c.goal} cartas`];
+      c.coop ? `Cooperativo: ${c.goal ? `reunid ${c.goal} cartas` : "sin fin, a por el récord"}${c.lives ? `, y perdéis al fallo número ${c.lives}` : ", sin límite de fallos"}` : `Competitivo: gana quien reúna ${c.goal} cartas`];
     app.className = "lobby";
     app.innerHTML = `<header class="top"><h1>Pokster</h1><button class="ghost" data-a="rules">Reglas</button><button class="ghost" data-a="quit">Salir</button></header>
       <div class="board"><section class="panel share"><h2>Código de la partida</h2><p class="code">${net.code}</p>
@@ -148,9 +154,8 @@
 
   let mode = "local"; // "local", "new" (crear sala) o "edit" (ajustes de una sala ya creada)
   function setup() {
-    const local = mode === "local", n = cfg.names.length, solo = local && n === 1;
-    if (!local && !cfg.goal) cfg.goal = 10;
-    const size = R.pool(dex, cfg).length, need = R.minPool(local ? cfg : { ...cfg, names: Array(Math.max(2, net?.players.length || 0)) });
+    const local = mode === "local", n = cfg.names.length, solo = local && n === 1, coop = cfg.coop && !solo, shared = solo || coop;
+    const size = R.pool(dex, cfg).length, need = R.minPool(local ? { ...cfg, coop } : { ...cfg, names: Array(Math.max(2, net?.players.length || 0)) });
     app.className = "setup";
     app.innerHTML = `
       ${hero({ local: "Prepara la partida en este dispositivo.", new: "Elige cómo será la partida. Después te damos el código.", edit: `Ajustes de la sala ${net?.code}.` }[mode])}
@@ -159,6 +164,7 @@
           <div class="names">${cfg.names.map((x, i) => `<div><input id="name-${i}" maxlength="16" value="${esc(x)}" aria-label="Nombre del jugador ${i + 1}">${n > 1 ? `<button type="button" class="x" data-a="del" data-v="${i}" aria-label="Quitar a ${esc(x)}">×</button>` : ""}</div>`).join("")}
           ${n < 6 ? `<button type="button" class="add" data-a="add">Añadir jugador</button>` : ""}</div>
           <p class="note">${solo ? "En solitario juegas contra tus fallos." : "Os pasáis el mismo dispositivo. Podéis robaros cartas."}</p></fieldset>` : ""}
+        ${solo ? "" : `<fieldset><legend>Modo</legend><div class="picks">${pick("radio", "coop", "0", !coop, "Competitivo", "Cada uno su línea, con robos")}${pick("radio", "coop", "1", coop, "Cooperativo", "Una línea entre todos")}</div></fieldset>`}
         <fieldset><legend>Generaciones</legend>
           <div class="row">${GENS.map(([t, v], i) => `<button type="button" class="chip" data-a="gens" data-v="${i}" aria-pressed="${v.join() === cfg.gens.join()}">${t}</button>`).join("")}</div>
           <div class="picks gens">${R.REGIONS.map((r, i) => pick("checkbox", "gens", i + 1, cfg.gens.includes(i + 1), `${i + 1}.ª`, r)).join("")}</div></fieldset>
@@ -171,8 +177,8 @@
           <div class="picks">${ASKS.map(([k, t, s]) => pick("checkbox", "asks", k, cfg.asks.includes(k), t, s, k === "region" && cfg.gens.length < 2)).join("")}</div>
           <p class="note">Cada 3 puntos se convierten en una Poké Ball. Fallar un reto no resta.</p></fieldset>
         <fieldset><legend>Cartas para ganar</legend>
-          <div class="picks">${[[5, "5", "Rápida"], [10, "10", "Como Hitster"], [15, "15", "Larga"], ...(solo ? [[0, "Sin fin", "A por el récord"]] : [])].map(([v, t, s]) => pick("radio", "goal", v, cfg.goal === v, t, s)).join("")}</div></fieldset>
-        ${solo ? `<fieldset><legend>Fallos permitidos</legend><div class="picks">${[[1, "1"], [3, "3"], [5, "5"], [0, "Sin límite"]].map(([v, t]) => pick("radio", "lives", v, cfg.lives === v, t, "", !cfg.goal && !v)).join("")}</div></fieldset>` : ""}
+          <div class="picks">${[[5, "5", "Rápida"], [10, "10", "Como Hitster"], [15, "15", "Larga"], ...(shared ? [[0, "Sin fin", "A por el récord"]] : [])].map(([v, t, s]) => pick("radio", "goal", v, cfg.goal === v, t, s)).join("")}</div></fieldset>
+        ${shared ? `<fieldset><legend>${coop ? "Fallos del equipo" : "Fallos permitidos"}</legend><div class="picks">${[[1, "1"], [3, "3"], [5, "5"], [0, "Sin límite"]].map(([v, t]) => pick("radio", "lives", v, cfg.lives === v, t, "", !cfg.goal && !v)).join("")}</div></fieldset>` : ""}
         <div class="go"><p>${size < need ? `<strong>Solo hay ${size} Pokémon con estos filtros y hacen falta ${need}.</strong> Añade generaciones o formas.` : `<b>${size}</b> Pokémon en el mazo`}</p>
           <button type="button" data-a="back">Volver</button><button class="main" id="start" ${size < need || busy ? "disabled" : ""}>${busy ? "Creando…" : { local: "Empezar partida", new: "Crear partida", edit: "Guardar ajustes" }[mode]}</button></div>
       </form>` + credits;
@@ -187,12 +193,14 @@
     cfg.hint = vals("hint")[0];
     const regionOff = $("asks-region").disabled && cfg.asks.includes("region");
     cfg.asks = ASKS.map(a => a[0]).filter(k => vals("asks").includes(k) || (k === "region" && regionOff));
+    if ($("coop-1")) cfg.coop = vals("coop")[0] === "1";
     cfg.goal = Number(vals("goal")[0] ?? 10);
     if ($("lives-3")) cfg.lives = Number(vals("lives")[0] ?? 3);
     fixCfg();
   }
   function fixCfg() {
-    if ((mode !== "local" || cfg.names.length > 1) && !cfg.goal) cfg.goal = 10;
+    const solo = mode === "local" && cfg.names.length === 1;
+    if (!solo && !cfg.coop && !cfg.goal) cfg.goal = 10;
     if (!cfg.goal && !cfg.lives) cfg.lives = 3; // sin fin y sin fallos no acabaría nunca
     store.set("cfg", cfg);
   }
@@ -200,6 +208,7 @@
   function start() {
     const c = structuredClone(cfg);
     c.names = c.names.map((x, i) => x.trim() || `Jugador ${i + 1}`);
+    c.coop = c.coop && c.names.length > 1;
     if (c.gens.length < 2) c.asks = c.asks.filter(k => k !== "region");
     if (R.pool(dex, c).length < R.minPool(c)) return;
     g = R.create(dex, c);
@@ -245,35 +254,45 @@
   const cardHtml = c => `<div class="card">${sprite(c)}<b>${num(c[0])}</b><small>${esc(dex.get(c[0]).es)}</small></div>`;
   function lineHtml() {
     const p = R.active(g), r = g.result, open = g.phase === "reveal", cards = open ? r.line : p.cards;
+    const votes = Object.values(net?.votes || {});
     const ghost = (cls, text) => `<div class="card ${cls}">${g.hint === "imagen" || open ? sprite(g.current) : `<i class="q">?</i>`}<b>${open ? num(g.current[0]) : "#????"}</b><small>${esc(text)}</small></div>`;
     let h = "";
     for (let i = 0; i <= cards.length; i++) {
       const s = g.steals.find(x => x.slot === i);
-      if (g.slot === i) h += ghost(open ? (r.right ? "ok" : "ko") : "mine", open ? (r.right ? "¡Bien!" : "Aquí no") : g.phase === "steal" || !myTurn() ? p.name : "¿Aquí?");
+      if (g.slot === i) h += ghost(open ? (r.right ? "ok" : "ko") : "mine", open ? (r.right ? "¡Bien!" : "Aquí no") : g.phase === "steal" || !myTurn() ? turnName() : "¿Aquí?");
       else if (s) h += ghost(open ? (r.thief === s.p ? "ok" : "ko") : "thief", g.players[s.p].name);
-      else if ((g.phase === "place" && myTurn()) || (g.phase === "steal" && thief !== null)) {
+      else if ((g.phase === "place" && (myTurn() || g.team)) || (g.phase === "steal" && thief !== null)) {
         const a = cards[i - 1], b = cards[i];
-        h += `<button class="slot" id="slot-${i}" data-a="slot" data-v="${i}" aria-label="${!a ? `Antes de ${num(b[0])}` : !b ? `Después de ${num(a[0])}` : `Entre ${num(a[0])} y ${num(b[0])}`}">+</button>`;
+        const v = votes.filter(x => x === i).length;
+        h += `<button class="slot${v ? " voted" : ""}" id="slot-${i}" data-a="slot" data-v="${i}" aria-label="${!a ? `Antes de ${num(b[0])}` : !b ? `Después de ${num(a[0])}` : `Entre ${num(a[0])} y ${num(b[0])}`}${v ? `, ${count(v, "voto", "votos")}` : ""}">${v || "+"}</button>`;
       }
       if (cards[i]) h += cardHtml(cards[i]);
     }
     return h;
   }
 
+  // Sugerencias del equipo a quien decide
+  function votesHtml() {
+    if (!net || !g.team || g.phase !== "place") return "";
+    const c = g.team.cards, list = Object.entries(net.votes).map(([i, s]) =>
+      `<li><b>${esc(g.players[i].name)}</b> ${!s ? `antes de ${num(c[0][0])}` : s === c.length ? `después de ${num(c[s - 1][0])}` : `entre ${num(c[s - 1][0])} y ${num(c[s][0])}`}</li>`);
+    return list.length ? `<div class="votes"><h2>Sugerencias</h2><ul>${list.join("")}</ul></div>` : "";
+  }
+
   function resultText() {
     const r = g.result, [a, b] = r.between, p = R.active(g);
     const where = a === null ? `antes de ${num(b)}` : b === null ? `después de ${num(a)}` : `entre ${num(a)} y ${num(b)}`;
-    const head = r.right ? (myTurn() ? "¡Bien colocado! La carta es tuya." : `${p.name} acierta y se queda la carta.`) : net && r.thief === net.me ? `¡Has robado la carta! Iba ${where}.` : r.thief !== null ? `${g.players[r.thief].name} roba la carta: iba ${where}.` : `No era ahí: iba ${where}.`;
+    const head = r.right ? (g.team ? "¡Bien colocado! Una carta más para el equipo." : myTurn() ? "¡Bien colocado! La carta es tuya." : `${turnName()} acierta y se queda la carta.`) : net && r.thief === net.me ? `¡Has robado la carta! Iba ${where}.` : r.thief !== null ? `${g.players[r.thief].name} roba la carta: iba ${where}.` : `No era ahí: iba ${where}.`;
     const list = Object.entries(r.bonus).map(([k, ok]) => `${ASKS.find(x => x[0] === k)[1]} ${ok ? "✓" : "✗"}`).join(" · ");
-    return { head, list, solo: g.players.length === 1 && g.cfg.lives ? `Fallos: ${p.fails} de ${g.cfg.lives}` : "" };
+    return { head, list, solo: (g.team || g.players.length === 1) && g.cfg.lives ? `Fallos: ${p.fails} de ${g.cfg.lives}` : "" };
   }
 
   function barHtml() {
-    const p = R.active(g), jump = net && net.me === net.host && !myTurn() ? `<button data-a="jump">Saltar turno</button>` : "";
-    if (net && g.phase === "place" && !myTurn()) return `<p>${esc(p.name)} está pensando dónde va.${g.players[net.me].tokens ? " Prepárate por si quieres robarle." : ""}</p>${jump}`;
+    const p = R.active(g), name = turnName(), jump = net && net.me === net.host && !myTurn() ? `<button data-a="jump">Saltar turno</button>` : "";
+    if (net && g.phase === "place" && !myTurn()) return g.team ? `<p>Decide <b>${esc(name)}</b>. Toca un hueco para darle tu opinión.</p>${jump}` : `<p>${esc(name)} está pensando dónde va.${g.players[net.me].tokens ? " Prepárate por si quieres robarle." : ""}</p>${jump}`;
     if (net && g.phase === "steal") {
       const time = `<b class="time"><span id="left">${Math.max(0, Math.ceil((until - Date.now()) / 1000))}</span> s</b>`;
-      return canSteal() ? `<p>¿Crees que <b>${esc(p.name)}</b> falla? Toca otro hueco para robar (1 ball). ${time}</p><button class="main" id="ok" data-a="pass">No robar</button>`
+      return canSteal() ? `<p>¿Crees que <b>${esc(name)}</b> falla? Toca otro hueco para robar (1 ball). ${time}</p><button class="main" id="ok" data-a="pass">No robar</button>`
         : `<p>Esperando por si alguien roba… ${time}</p>`;
     }
     if (g.phase === "place") return `
@@ -283,55 +302,64 @@
     if (g.phase === "steal") {
       const who = R.freeSlots(g) > 0 ? R.rivals(g) : [];
       return thief !== null ? `<p><b>${esc(g.players[thief].name)}</b>, toca el hueco donde crees que va.</p><button data-a="thief" id="nothief">Cancelar</button>`
-        : `<p>${who.length ? `¿Alguien cree que ${esc(p.name)} falla? Robar cuesta 1 ball.` : "No quedan más robos."}</p>${who.map(i => `<button data-a="thief" id="th-${i}" data-v="${i}">Roba ${esc(g.players[i].name)}</button>`).join("")}<button class="main" id="ok" data-a="reveal">Revelar</button>`;
+        : `<p>${who.length ? `¿Alguien cree que ${esc(name)} falla? Robar cuesta 1 ball.` : "No quedan más robos."}</p>${who.map(i => `<button data-a="thief" id="th-${i}" data-v="${i}">Roba ${esc(g.players[i].name)}</button>`).join("")}<button class="main" id="ok" data-a="reveal">Revelar</button>`;
     }
     const t = resultText();
-    return `<p class="${g.result.right || (net && g.result.thief === net.me) ? "yes" : "no"}"><b>${esc(t.head)}</b>${t.list || t.solo ? `<br>${[t.list, t.solo].filter(Boolean).join(" · ")}` : ""}</p>${!net || myTurn() || net.me === net.host ? `<button class="main" id="ok" data-a="next">Siguiente</button>` : `<small>${esc(p.name)} pasa al siguiente</small>`}`;
+    return `<p class="${g.result.right || (net && g.result.thief === net.me) ? "yes" : "no"}"><b>${esc(t.head)}</b>${t.list || t.solo ? `<br>${[t.list, t.solo].filter(Boolean).join(" · ")}` : ""}</p>${!net || myTurn() || net.me === net.host ? `<button class="main" id="ok" data-a="next">Siguiente</button>` : `<small>${esc(name)} pasa al siguiente</small>`}`;
   }
+
+  const teamHtml = () => { const t = g.team; return `<li class="on"><b>Equipo${g.cfg.lives ? `<small> · fallos ${t.fails}/${g.cfg.lives}</small>` : ""}</b>
+      <span class="count">${t.cards.length}${g.cfg.goal ? `<small>/${g.cfg.goal}</small>` : ""}</span>
+      <span class="balls" role="img" aria-label="${t.tokens} Poké Balls y ${t.mini} puntos">${Array.from({ length: R.MAX_TOKENS }, (_, k) => ball(k < t.tokens)).join("")}
+      ${g.cfg.asks.length ? `<em>${"●".repeat(t.mini)}${"○".repeat(R.MINI_PER_TOKEN - t.mini)}</em>` : ""}</span></li>
+    <li class="mates">${g.players.map((x, i) => `<span class="${i === g.turn ? "now" : ""}${net && !net.players[i].on ? " away" : ""}">${esc(x.name)}${net?.me === i ? " (tú)" : ""}</span>`).join("")}</li>`; };
 
   function play() {
     if (g.phase === "over") return end();
-    const own = net && !myTurn() ? g.players[net.me] : null;
+    const own = net && !g.team && !myTurn() ? g.players[net.me] : null;
     const p = R.active(g), focus = document.activeElement?.id, caret = document.activeElement?.selectionStart;
     app.className = "play " + g.phase;
     app.innerHTML = `
       <header class="top"><h1>Pokster</h1>${net ? `<button class="ghost" data-a="invite">Sala ${net.code}</button>` : ""}
         <button class="ghost" data-a="mute" id="mute" aria-pressed="${mute}">${mute ? "Activar sonido" : "Silenciar"}</button>
         <button class="ghost" data-a="rules">Reglas</button><button class="ghost" data-a="quit">Salir</button></header>
-      <ul class="players">${g.players.map((x, i) => `<li class="${i === g.turn ? "on" : ""}${net && !net.players[i].on ? " away" : ""}"><b>${esc(x.name)}${net?.me === i ? " (tú)" : ""}</b>
+      <ul class="players">${g.team ? teamHtml() : g.players.map((x, i) => `<li class="${i === g.turn ? "on" : ""}${net && !net.players[i].on ? " away" : ""}"><b>${esc(x.name)}${net?.me === i ? " (tú)" : ""}</b>
         <span class="count">${x.cards.length}${g.cfg.goal ? `<small>/${g.cfg.goal}</small>` : ""}</span>
         <span class="balls" role="img" aria-label="${x.tokens} Poké Balls y ${x.mini} puntos">${Array.from({ length: R.MAX_TOKENS }, (_, k) => ball(k < x.tokens)).join("")}
         ${g.cfg.asks.length ? `<em>${"●".repeat(x.mini)}${"○".repeat(R.MINI_PER_TOKEN - x.mini)}</em>` : ""}</span></li>`).join("")}</ul>
       <div class="board">
         <section class="panel dexp"><div class="lens" aria-hidden="true"><i></i><i></i><i></i><i></i></div>${screenHtml()}</section>
-        <section class="panel linep"><h2>${net ? (myTurn() ? "Te toca: tu línea" : `Turno de ${esc(p.name)}`) : g.players.length > 1 ? `Línea de ${esc(p.name)}` : "Tu línea"}</h2><p class="note">De menor a mayor número de Pokédex.</p><div class="line">${lineHtml()}</div>
+        <section class="panel linep"><h2>${g.team ? (net && myTurn() ? "Decides tú" : `Decide ${esc(turnName())}`) : net ? (myTurn() ? "Te toca: tu línea" : `Turno de ${esc(turnName())}`) : g.players.length > 1 ? `Línea de ${esc(turnName())}` : "Tu línea"}</h2><p class="note">De menor a mayor número de Pokédex.</p><div class="line">${lineHtml()}</div>${votesHtml()}
           ${own ? `<div class="own"><h2>Tu línea</h2><div class="line">${own.cards.map(cardHtml).join("")}</div></div>` : ""}</section>
-        ${g.phase === "place" && g.cfg.asks.length && myTurn() ? `<div class="panel asksp">${asksHtml()}</div>` : ""}
+        ${g.phase === "place" && g.cfg.asks.length && (myTurn() || g.team) ? `<div class="panel asksp">${asksHtml()}</div>` : ""}
       </div>
       <div class="bar"><div>${barHtml()}</div></div>`;
     const el = focus && $(focus);
     if (el) { el.focus({ preventScroll: true }); if (focus === "guess") el.setSelectionRange(caret, caret); }
   }
 
+  let counted = ""; // texto del récord ya calculado, para no contarlo dos veces en partidas online
   function end() {
-    const solo = g.players.length === 1, w = g.winner !== null ? g.players[g.winner] : null, me = g.players[0];
-    const key = [g.cfg.goal, g.cfg.lives, g.cfg.hint, g.cfg.gens.join("")].join("-");
+    const team = g.team, solo = !!team || g.players.length === 1, w = g.winner === null ? null : team || g.players[g.winner], me = team || g.players[0];
+    const key = [g.cfg.goal, g.cfg.lives, g.cfg.hint, g.cfg.gens.join(""), ...(team ? ["coop"] : [])].join("-");
     const best = store.get("best", {});
     let rec = "";
     if (solo) {
       const now = g.cfg.goal ? (w ? me.fails : null) : me.cards.length, old = best[key];
       const better = now !== null && (old === undefined || (g.cfg.goal ? now < old : now > old));
+      if (net) g.counted = counted;
       if (better && !g.counted) { best[key] = now; store.set("best", best); rec = "¡Nuevo récord con estos ajustes!"; }
       else if (old !== undefined) rec = g.cfg.goal ? `Tu récord con estos ajustes: ganar con ${old} ${old === 1 ? "fallo" : "fallos"}.` : `Tu récord con estos ajustes: ${old} cartas.`;
       if (g.counted) rec = g.counted;
-      g.counted = rec; save();
+      g.counted = counted = rec || " "; save();
     }
-    const top = [...(w ? [w] : []), ...g.players.filter(x => x !== w).sort((a, b) => b.cards.length - a.cards.length)];
+    const top = team ? [team] : [...(w ? [w] : []), ...g.players.filter(x => x !== w).sort((a, b) => b.cards.length - a.cards.length)];
     app.className = "end";
-    app.innerHTML = `<header class="hero"><div><h1>${w ? (solo ? "¡Has ganado!" : net && g.winner === net.me ? "¡Has ganado!" : `¡Gana ${esc(w.name)}!`) : solo ? "Se acabó" : "Fin de la partida"}</h1>
-      <p>${w ? `${w.cards.length} Pokémon bien ordenados.` : `${solo ? `Has reunido ${count(me.cards.length, "carta", "cartas")}.` : "No quedan cartas en el mazo."}`} ${rec}</p></div></header>
+    app.innerHTML = `<header class="hero"><div><h1>${w ? (team ? "¡Lo habéis conseguido!" : solo ? "¡Has ganado!" : net && g.winner === net.me ? "¡Has ganado!" : `¡Gana ${esc(w.name)}!`) : solo ? "Se acabó" : "Fin de la partida"}</h1>
+      <p>${w ? `${w.cards.length} Pokémon bien ordenados.` : `${solo ? `${team ? "Habéis" : "Has"} reunido ${count(me.cards.length, "carta", "cartas")}.` : "No quedan cartas en el mazo."}`} ${rec}</p></div></header>
       <section class="panel">${top.map(x => `<article><h2>${esc(x.name)}</h2><p>${count(x.cards.length, "carta", "cartas")} · ${count(x.hits, "acierto", "aciertos")} · ${count(x.fails, "fallo", "fallos")} · ${count(x.bonus, "reto", "retos")}${solo ? "" : ` · ${count(x.steals, "robo", "robos")}`}</p>
-      <div class="line">${x.cards.map(c => `<div class="card">${sprite(c)}<b>${num(c[0])}</b><small>${esc(dex.get(c[0]).es)}</small></div>`).join("")}</div></article>`).join("")}
+      ${team ? `<ul class="opts">${g.players.map(y => `<li><b>${esc(y.name)}</b>: ${count(y.hits, "acierto", "aciertos")} y ${count(y.fails, "fallo", "fallos")}</li>`).join("")}</ul>` : ""}
+      <div class="line">${x.cards.map(cardHtml).join("")}</div></article>`).join("")}
       <div class="go">${net ? `<button data-a="quit">Salir</button>${net.me === net.host ? `<button class="main" data-a="tolobby">Volver a la sala</button>` : `<p>Esperando a que ${esc(net.players[net.host].name)} prepare otra partida…</p>`}`
         : `<button data-a="local">Cambiar ajustes</button><button class="main" data-a="again">Otra partida</button>`}</div></section>`;
   }
@@ -346,6 +374,7 @@
     <li>Con varios jugadores, los demás pueden gastar 1 Poké Ball para señalar otro hueco. Si tú fallas y ellos aciertan, se llevan la carta.</li>
     <li>Gana quien llega antes a las cartas acordadas: 10 en la partida normal, contando la inicial.</li></ol>
     <p><b>Cada uno con su móvil:</b> cuando alguien coloca su carta, los demás tienen 25 segundos para robar o pasar. Se puede entrar con el código aunque la partida haya empezado.</p>
+    <p><b>Cooperativo:</b> hay una sola línea y empezáis con 3 Poké Balls compartidas. En cada turno decide una persona; las demás le sugieren hueco y cualquiera puede responder a los mini retos. No hay robos: ganáis todos al llegar a las cartas, o perdéis todos al agotar los fallos.</p>
     <p><b>Poké Balls</b> (máximo 5): 1 cambia el Pokémon, 1 intenta robar y 3 dan una carta ya colocada.</p>
     <p>En Región cuenta la de su generación, también para las formas regionales. En Tipo basta con acertar uno.</p>
     <div class="go"><button class="main" data-a="close">Entendido</button></div>`);
@@ -354,10 +383,16 @@
   function shown() {
     Sound.stop();
     fx(g.result.right || (net && g.result.thief === net.me) ? "good" : "bad");
-    if (g.result.gained > 0 && myTurn() && !mute) setTimeout(() => fx("coin"), 350);
+    if (g.result.gained > 0 && (myTurn() || g.team) && !mute) setTimeout(() => fx("coin"), 350);
     setTimeout(() => { if (g?.phase === "reveal") autoCry(); }, 650);
     say(`${dex.get(g.current[0]).es}, ${num(g.current[0])}. ${resultText().head}`);
     tab = thief = null;
+  }
+  let nameTimer = 0;
+  function sendName() { // en cooperativo el nombre escrito se comparte con el equipo
+    if (!nameTimer) return;
+    clearTimeout(nameTimer); nameTimer = 0;
+    if (g?.team && g.phase === "place") Net.send({ t: "answer", k: "nombre", v: g.answers.nombre ?? "" });
   }
   const acts = {
     rules, close: () => dlg.close(),
@@ -371,12 +406,12 @@
     local() { Sound.stop(); g = null; save(); mode = "local"; setup(); scrollTo(0, 0); },
     create() { if (!nameReady()) return; mode = "new"; setup(); scrollTo(0, 0); },
     back() { readSetup(); if (mode === "edit") { editing = false; lobby(); } else home(); scrollTo(0, 0); },
-    edit() { editing = true; cfg = { ...cfg, ...net.cfg, names: cfg.names, lives: cfg.lives }; mode = "edit"; setup(); scrollTo(0, 0); },
+    edit() { editing = true; cfg = { ...cfg, ...net.cfg, names: cfg.names, lives: net.cfg.coop ? net.cfg.lives : cfg.lives }; mode = "edit"; setup(); scrollTo(0, 0); },
     begin: () => Net.send({ t: "start" }),
     tolobby: () => Net.send({ t: "lobby" }),
     kick: v => Net.send({ t: "kick", i: +v }),
     pass: () => Net.send({ t: "pass" }),
-    jump: () => open(`<h2 id="dlg-t">¿Saltar el turno de ${esc(R.active(g).name)}?</h2><p>Úsalo si se ha ido o no contesta. Se descarta este Pokémon.</p><div class="go"><button data-a="close">Esperar</button><button class="main" data-a="dojump" data-v="${g.turn}">Saltar turno</button></div>`),
+    jump: () => open(`<h2 id="dlg-t">¿Saltar el turno de ${esc(turnName())}?</h2><p>Úsalo si se ha ido o no contesta. Se descarta este Pokémon.</p><div class="go"><button data-a="close">Esperar</button><button class="main" data-a="dojump" data-v="${g.turn}">Saltar turno</button></div>`),
     dojump(v) { dlg.close(); Net.send({ t: "skipTurn", turn: +v }); },
     invite: shareBox,
     async share() {
@@ -390,11 +425,17 @@
     },
     again: start,
     tab(v) { tab = tab === v ? null : v; play(); if (tab === "nombre") $("guess").focus(); },
-    answer(v) { if (net) draft.answers = g.answers; g.answers[tab] = g.answers[tab] === +v ? undefined : +v; save(); play(); },
+    answer(v) {
+      if (net && !g.team) draft.answers = g.answers;
+      g.answers[tab] = g.answers[tab] === +v ? undefined : +v;
+      if (net && g.team) Net.send({ t: "answer", k: tab, v: g.answers[tab] ?? null });
+      save(); play();
+    },
     slot(v) {
       fx("tap");
       if (net) {
         if (g.phase === "steal") return Net.send({ t: "steal", slot: +v });
+        if (g.team && !myTurn()) return Net.send({ t: "vote", slot: +v });
         draft.slot = g.slot = +v;
         Net.send({ t: "slot", slot: +v });
         play();
@@ -413,7 +454,7 @@
       save(); fx(g.phase === "over" ? "win" : "coin"); play();
       say(`Has conseguido a ${dex.get(c[0]).es}, ${num(c[0])}`);
     },
-    confirm() { if (net) return Net.send({ t: "confirm", slot: g.slot, answers: g.answers }); if (R.confirm(dex, g)) { save(); if (g.phase === "reveal") shown(); play(); } },
+    confirm() { if (net && g.team) sendName(); if (net) return Net.send({ t: "confirm", slot: g.slot, answers: g.answers }); if (R.confirm(dex, g)) { save(); if (g.phase === "reveal") shown(); play(); } },
     thief(v) { thief = v === undefined ? null : +v; play(); },
     reveal() { R.reveal(dex, g); save(); shown(); play(); },
     next() { if (net) return Net.send({ t: "next", round: g.round, turn: g.turn }); R.next(dex, g); save(); play(); if (g.phase === "over") { Sound.stop(); fx(g.winner !== null ? "win" : "bad"); } else autoCry(); scrollTo(0, 0); },
@@ -425,6 +466,7 @@
   document.addEventListener("input", e => {
     if (e.target.id === "guess") {
       g.answers.nombre = e.target.value; save();
+      if (net && g.team) { clearTimeout(nameTimer); nameTimer = setTimeout(sendName, 350); }
       const t = $("tab-nombre");
       t.className = e.target.value ? "set" : "";
       t.querySelector("small").textContent = e.target.value || "+1 Poké Ball";

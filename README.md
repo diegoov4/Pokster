@@ -20,6 +20,11 @@ La web es estática. Cada sala es un Durable Object que aplica las reglas, guard
 
 La versión publicada está en https://pokster.diego-ov4.workers.dev. Se subió con `python3 scripts/deploy_kv.py`, que guarda los archivos de la web en KV y usa `wrangler.kv.jsonc`: sirve cuando el entorno no permite subir assets. Con `--solo-codigo` no repite dibujos ni gritos.
 
+## Modos
+
+- **Competitivo:** cada uno su línea, con robos. Gana quien reúne antes las cartas.
+- **Cooperativo:** una sola línea, 3 Poké Balls iniciales y fallos compartidos. Decide una persona por turno, y las demás sugieren hueco y resuelven los mini retos.
+
 ## Reglas
 
 - Empiezas con 1 carta y 2 Poké Balls (máximo 5).

@@ -105,3 +105,25 @@ test("200 partidas al azar terminan sin cartas repetidas", () => {
     assert.equal(g.phase, "over");
   }
 });
+
+test("cooperativo: línea y fallos del equipo, sin robos, y ganan o pierden todos", () => {
+  const c = cfg({ names: ["A", "B", "C"], coop: true, lives: 3 });
+  const g = R.create(dex, c, seeded(21));
+  assert.equal(g.team.tokens, 3);
+  assert.ok(R.join(g, "D"));
+  const turns = [];
+  while (g.phase !== "over") { turns.push(g.turn); g.slot = rightSlot(g); R.confirm(dex, g); assert.equal(g.phase, "reveal"); R.next(dex, g); }
+  assert.equal(g.winner, "team"); assert.equal(g.team.cards.length, 10);
+  assert.deepEqual(turns.slice(0, 5), [0, 1, 2, 3, 0]);
+  assert.equal(g.players.reduce((n, p) => n + p.hits, 0), 9);
+  const h = R.create(dex, c, seeded(22));
+  for (let i = 0; i < 3; i++) { h.slot = wrongSlot(h); R.confirm(dex, h); R.next(dex, h); }
+  assert.equal(h.phase, "over"); assert.equal(h.winner, null);
+});
+
+test("la configuración que llega de fuera queda siempre válida", () => {
+  assert.deepEqual(R.cleanCfg(null), R.cleanCfg({ goal: "x", lives: -1, gens: ["a"], hint: 3 }));
+  assert.equal(R.cleanCfg({ goal: 0 }).goal, 10);
+  assert.equal(R.cleanCfg({ goal: 0, coop: true, lives: 0 }).goal, 10);
+  assert.equal(R.cleanCfg({ goal: 0, coop: true, lives: 3 }).goal, 0);
+});

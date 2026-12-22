@@ -33,10 +33,10 @@ export class Room extends DurableObject {
     ctx.blockConcurrencyWhile(async () => { this.room = await ctx.storage.get("room") ?? null; });
   }
 
-  // room: { code, cfg, host, owner, players: [{ id, name }], g, passed: [], deadline, touched }
+  // room: { code, cfg, host, owner, players: [{ id, name }], g, passed: [], votes: { jugador: hueco }, deadline, touched }
   async open(code, cfg) {
     if (this.room) return false;
-    this.room = { code, cfg: R.cleanCfg(cfg), host: 0, owner: null, players: [], g: null, passed: [], deadline: 0 };
+    this.room = { code, cfg: R.cleanCfg(cfg), host: 0, owner: null, players: [], g: null, passed: [], votes: {}, deadline: 0 };
     await this.save();
     return true;
   }
@@ -81,10 +81,10 @@ export class Room extends DurableObject {
     if (r.g) {
       g = { ...r.g };
       delete g.deck; delete g.discard;
-      if (g.phase !== "reveal") g.answers = {};
+      if (g.phase !== "reveal" && !g.team) g.answers = {};
     }
     return {
-      t: "room", code: r.code, cfg: r.cfg, host: r.host, me: i, g, passed: r.passed,
+      t: "room", code: r.code, cfg: r.cfg, host: r.host, me: i, g, passed: r.passed, votes: r.votes ?? {},
       left: r.deadline ? Math.max(0, r.deadline - Date.now()) : 0,
       players: r.players.map(p => ({ name: p.name, on: ids.has(p.id) })), max: MAX_PLAYERS,
     };
@@ -130,6 +130,8 @@ export class Room extends DurableObject {
     if (i < 0) return;
     const host = i === r.host, g = r.g, mine = g && g.turn === i;
     const slotOk = g && Number.isInteger(m.slot) && m.slot >= 0 && m.slot <= R.active(g).cards.length;
+    const moment = () => r.g && [r.g.round, r.g.turn, r.g.current, r.g.phase, R.active(r.g).cards.length].join();
+    const before = moment();
     let note;
     switch (m.t) {
       case "cfg":
@@ -166,6 +168,17 @@ export class Room extends DurableObject {
         if (!mine || g.phase !== "place" || !slotOk) return;
         g.slot = m.slot;
         break;
+      case "vote": // cooperativo: sugerir un hueco a quien decide
+        if (!g?.team || mine || g.phase !== "place" || !slotOk) return;
+        r.votes ??= {};
+        if (r.votes[i] === m.slot) delete r.votes[i]; else r.votes[i] = m.slot;
+        break;
+      case "answer": // cooperativo: los mini retos los resuelve cualquiera
+        if (!g?.team || g.phase !== "place" || !g.cfg.asks.includes(m.k)) return;
+        if (m.k === "nombre") g.answers.nombre = String(m.v ?? "").slice(0, 30);
+        else if (Number.isInteger(m.v)) g.answers[m.k] = m.v;
+        else delete g.answers[m.k];
+        break;
       case "skip":
         if (!mine || !R.skip(dex, g)) return;
         note = `${r.players[i].name} cambia de Pokémon`;
@@ -179,9 +192,11 @@ export class Room extends DurableObject {
       case "confirm": {
         if (!mine || g.phase !== "place" || !slotOk) return;
         g.slot = m.slot;
-        const a = m.answers ?? {};
-        g.answers = { nombre: String(a.nombre ?? "").slice(0, 30) };
-        for (const k of ["region", "tipo", "fase"]) if (Number.isInteger(a[k])) g.answers[k] = a[k];
+        if (!g.team) {
+          const a = m.answers ?? {};
+          g.answers = { nombre: String(a.nombre ?? "").slice(0, 30) };
+          for (const k of ["region", "tipo", "fase"]) if (Number.isInteger(a[k])) g.answers[k] = a[k];
+        }
         r.passed = [];
         R.confirm(dex, g);
         if (g.phase === "steal") { r.deadline = Date.now() + STEAL_MS; this.settle(); }
@@ -208,6 +223,7 @@ export class Room extends DurableObject {
         break;
       default: return;
     }
+    if (moment() !== before) r.votes = {};
     await this.publish(note);
   }
 
