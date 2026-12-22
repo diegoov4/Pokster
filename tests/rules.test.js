@@ -1,0 +1,107 @@
+// node --test
+const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), path = require("node:path");
+const R = require("../rules.js");
+require("../data/pokemon.js");
+const dex = R.readDex(POKEDEX);
+const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
+const cfg = o => ({ ...structuredClone(R.DEFAULTS), ...o });
+const rightSlot = g => R.active(g).cards.filter(c => c[0] < g.current[0]).length;
+const wrongSlot = g => rightSlot(g) ? 0 : R.active(g).cards.length;
+
+test("la Pokédex está completa y sus archivos existen", () => {
+  assert.equal(dex.size, 1025);
+  for (let n = 1; n <= 1025; n++) assert.equal(dex.get(n).forms[0].kind, "base");
+  for (const p of dex.values()) for (const f of p.forms) {
+    assert.ok(fs.existsSync(path.join(__dirname, `../img/${f.img >> 4}.webp`)));
+    assert.ok(f.types.length && f.types.every(t => TYPES[t]));
+    assert.ok(f.cry >= 0 && fs.existsSync(path.join(__dirname, `../audio/${CRIES[f.cry][0]}.mp3`)), p.es);
+  }
+});
+
+test("evoluciones y fases", () => {
+  assert.deepEqual(R.family(dex, 2), [[1], [2], [3]]);
+  assert.deepEqual([1, 2, 3, 128, 25].map(n => R.stage(dex, n)), [1, 2, 3, 0, 2]);
+});
+
+test("nombres: tildes, erratas e inglés", () => {
+  assert.ok(R.nameOk(dex, 25, " PIKACHU "));
+  assert.ok(R.nameOk(dex, 25, "pikachi"));
+  assert.ok(R.nameOk(dex, 669, "flabebe"));
+  assert.ok(R.nameOk(dex, 29, "nidoran"));
+  assert.ok(R.nameOk(dex, 984, "great tusk") && R.nameOk(dex, 984, "Colmilargo"));
+  assert.ok(!R.nameOk(dex, 150, "mew") && !R.nameOk(dex, 25, "raichu") && !R.nameOk(dex, 25, ""));
+});
+
+test("filtros de generación y formas", () => {
+  assert.equal(R.pool(dex, cfg({ gens: [1] })).length, 151);
+  assert.equal(R.pool(dex, cfg({ gens: [1, 2], kinds: ["base"] })).length, 251);
+  const g = R.create(dex, cfg({ kinds: ["mega"] }), seeded(3));
+  assert.ok(g.deck.every(([n, f]) => dex.get(n).forms[f].kind === "mega"));
+});
+
+test("se gana con 10 cartas contando la inicial", () => {
+  const g = R.create(dex, cfg({}), seeded(1));
+  let turns = 0;
+  while (g.phase !== "over") { g.slot = rightSlot(g); R.confirm(dex, g); assert.ok(g.result.right); R.next(dex, g, seeded(turns + 2)); turns++; }
+  assert.equal(turns, 9);
+  assert.equal(g.winner, 0);
+  const n = g.players[0].cards.map(c => c[0]);
+  assert.deepEqual(n, [...n].sort((a, b) => a - b));
+});
+
+test("en solitario se pierde al tercer fallo", () => {
+  const g = R.create(dex, cfg({}), seeded(5));
+  for (let i = 0; i < 3; i++) { g.slot = wrongSlot(g); R.confirm(dex, g); assert.ok(!g.result.right); R.next(dex, g); }
+  assert.equal(g.phase, "over"); assert.equal(g.winner, null);
+});
+
+test("robo: cuesta una ball y se lleva la carta solo si el titular falla", () => {
+  for (const fail of [true, false]) {
+    const g = R.create(dex, cfg({ names: ["A", "B"] }), seeded(7));
+    const good = rightSlot(g), bad = wrongSlot(g);
+    g.slot = fail ? bad : good;
+    R.confirm(dex, g);
+    assert.equal(g.phase, "steal");
+    assert.ok(!R.steal(g, 1, g.slot), "no vale el mismo hueco");
+    assert.ok(R.steal(g, 1, fail ? good : bad));
+    R.reveal(dex, g);
+    assert.equal(g.players[1].tokens, 1);
+    assert.equal(g.players[1].cards.length, fail ? 2 : 1);
+    assert.equal(g.players[0].cards.length, fail ? 1 : 2);
+  }
+});
+
+test("mini retos: 3 puntos hacen una ball, el nombre da otra y el tope es 5", () => {
+  const g = R.create(dex, cfg({}), seeded(9));
+  const [n, f] = g.current, m = dex.get(n);
+  g.answers = { nombre: m.es, region: m.gen, tipo: m.forms[f].types[0], fase: R.stage(dex, n) };
+  g.slot = wrongSlot(g); R.confirm(dex, g);
+  assert.deepEqual([g.players[0].tokens, g.players[0].mini, g.result.gained], [4, 0, 6]);
+  R.next(dex, g);
+  g.players[0].tokens = 5; g.answers = { nombre: dex.get(g.current[0]).es }; g.slot = 0; R.confirm(dex, g);
+  assert.equal(g.players[0].tokens, 5);
+});
+
+test("cambiar y comprar carta", () => {
+  const g = R.create(dex, cfg({}), seeded(11)), old = g.current;
+  assert.equal(R.buy(g), null);
+  R.skip(dex, g); assert.notDeepEqual(g.current, old); assert.equal(g.players[0].tokens, 1);
+  g.players[0].tokens = 3; assert.ok(R.buy(g)); assert.equal(g.players[0].cards.length, 2); assert.equal(g.players[0].tokens, 0);
+});
+
+test("200 partidas al azar terminan sin cartas repetidas", () => {
+  for (let s = 1; s <= 200; s++) {
+    const rng = seeded(s), n = 1 + s % 6;
+    const g = R.create(dex, cfg({ names: Array(n).fill("x"), gens: n < 5 ? [1 + s % 9] : [1, 2], hint: "mezcla", goal: n > 3 ? 5 : 10 }), rng);
+    let k = 0;
+    while (g.phase !== "over" && k++ < 3000) {
+      if (rng() < .1) R.skip(dex, g, rng);
+      g.slot = Math.floor(rng() * (R.active(g).cards.length + 1)); R.confirm(dex, g);
+      if (g.phase === "steal") { for (const i of R.rivals(g)) if (rng() < .4) R.steal(g, i, Math.floor(rng() * (R.active(g).cards.length + 1))); R.reveal(dex, g); }
+      const all = [...g.deck, ...g.discard, ...g.players.flatMap(p => p.cards)].map(c => c[0]);
+      assert.equal(new Set(all).size, all.length);
+      R.next(dex, g, rng);
+    }
+    assert.equal(g.phase, "over");
+  }
+});

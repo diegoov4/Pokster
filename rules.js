@@ -1,0 +1,196 @@
+// Reglas de Pokster, sin nada de pantalla. El estado es JSON puro: se puede guardar y recuperar tal cual.
+(() => {
+  const REGIONS = ["Kanto", "Johto", "Hoenn", "Sinnoh", "Teselia", "Kalos", "Alola", "Galar / Hisui", "Paldea"];
+  const STAGES = ["No evoluciona", "1.ª fase", "2.ª fase", "3.ª fase"];
+  const MAX_TOKENS = 5, START_TOKENS = 2, MINI_PER_TOKEN = 3, BUY_COST = 3;
+  const DEFAULTS = {
+    names: ["Jugador 1"], gens: [1, 2, 3, 4, 5, 6, 7, 8, 9], kinds: ["base", "regional", "mega", "gmax", "forma"],
+    hint: "imagen", cries: true, asks: ["nombre", "region", "tipo", "fase"], goal: 10, lives: 3,
+  };
+
+  // Convierte las filas compactas de data/pokemon.js en un índice por número.
+  function readDex(rows) {
+    const dex = new Map(rows.map(([n, gen, es, en, genus, forms, from, tag]) => [n, {
+      n, gen, es, en, genus, from, tag, next: [],
+      forms: forms.map(([img, kind, form, types, cry]) => ({ img, kind, form, types, cry })),
+    }]));
+    for (const p of dex.values()) if (p.from) dex.get(p.from).next.push(p.n);
+    return dex;
+  }
+
+  const depth = (dex, n) => dex.get(n).from ? depth(dex, dex.get(n).from) + 1 : 1;
+  const stage = (dex, n) => !dex.get(n).from && !dex.get(n).next.length ? 0 : depth(dex, n);
+
+  // Línea evolutiva completa por fases: [[1], [2], [3]]
+  function family(dex, n) {
+    while (dex.get(n).from) n = dex.get(n).from;
+    const out = [];
+    for (let row = [n]; row.length; row = row.flatMap(x => dex.get(x).next)) out.push(row);
+    return out;
+  }
+
+  const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+  function near(a, b) { // iguales o a una errata de distancia
+    if (a === b) return true;
+    if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+  }
+
+  // Se perdona una errata, salvo que lo escrito sea justo el nombre de otro Pokémon.
+  function nameOk(dex, n, text) {
+    const t = plain(text || "");
+    if (!t) return false;
+    const mine = p => [p.es, p.en].filter(Boolean).map(plain);
+    const me = mine(dex.get(n));
+    if (me.includes(t)) return true;
+    for (const p of dex.values()) if (mine(p).includes(t)) return false;
+    return me.some(x => near(x, t));
+  }
+
+  function pool(dex, cfg) {
+    const out = [];
+    for (const p of dex.values()) {
+      if (!cfg.gens.includes(p.gen)) continue;
+      const forms = p.forms.flatMap((f, i) => cfg.kinds.includes(f.kind) ? [i] : []);
+      if (forms.length) out.push([p.n, forms]);
+    }
+    return out;
+  }
+  const minPool = cfg => cfg.names.length * ((cfg.goal || 10) + 2) + 5;
+
+  function shuffle(a, rng) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  // Cada especie sale una vez por partida, con una forma al azar: así Unown o Vivillon no acaparan el mazo.
+  function create(dex, cfg, rng = Math.random) {
+    const deck = shuffle(pool(dex, cfg).map(([n, f]) => [n, f[Math.floor(rng() * f.length)]]), rng);
+    const g = {
+      v: 1, cfg, deck, discard: [], turn: 0, round: 1, phase: "place", steals: [], answers: {}, slot: null,
+      players: cfg.names.map(name => ({ name, tokens: START_TOKENS, mini: 0, cards: [deck.pop()], fails: 0, hits: 0, bonus: 0, steals: 0 })),
+    };
+    deal(dex, g, rng);
+    return g;
+  }
+
+  function draw(g, rng) {
+    if (!g.deck.length) { g.deck = shuffle(g.discard, rng); g.discard = []; }
+    return g.deck.pop();
+  }
+
+  function deal(dex, g, rng = Math.random) {
+    g.current = draw(g, rng) || null;
+    g.steals = []; g.answers = {}; g.slot = null; g.result = null;
+    if (!g.current) { g.phase = "over"; g.winner = null; return; }
+    g.phase = "place";
+    const h = g.cfg.hint === "mezcla" ? ["imagen", "silueta", "grito"][Math.floor(rng() * 3)] : g.cfg.hint;
+    const cry = dex.get(g.current[0]).forms[g.current[1]].cry;
+    g.hint = h === "grito" && cry < 0 ? "silueta" : h;
+  }
+
+  const fits = (cards, slot, n) =>
+    (slot === 0 || cards[slot - 1][0] <= n) && (slot === cards.length || cards[slot][0] >= n);
+  function insert(cards, card) {
+    let i = cards.findIndex(c => c[0] > card[0]);
+    if (i < 0) i = cards.length;
+    cards.splice(i, 0, card);
+    return i;
+  }
+  const active = g => g.players[g.turn];
+  const won = (g, p) => g.cfg.goal > 0 && p.cards.length >= g.cfg.goal;
+  function finish(g, winner) { g.phase = "over"; g.winner = winner; }
+
+  function skip(dex, g, rng = Math.random) {
+    const p = active(g);
+    if (g.phase !== "place" || p.tokens < 1) return false;
+    p.tokens--;
+    g.discard.push(g.current);
+    deal(dex, g, rng);
+    return true;
+  }
+
+  // Compra la carta de arriba del mazo: entra directa en la línea y el turno sigue.
+  function buy(g, rng = Math.random) {
+    const p = active(g);
+    if (g.phase !== "place" || p.tokens < BUY_COST) return null;
+    const card = draw(g, rng);
+    if (!card) return null;
+    p.tokens -= BUY_COST;
+    insert(p.cards, card);
+    g.slot = null;
+    if (won(g, p)) finish(g, g.turn);
+    return card;
+  }
+
+  const rivals = g => g.players.map((_, i) => i).filter(i =>
+    i !== g.turn && g.players[i].tokens > 0 && !g.steals.some(s => s.p === i));
+  const freeSlots = g => active(g).cards.length - g.steals.length;
+
+  function confirm(dex, g) {
+    if (g.phase !== "place" || g.slot === null) return false;
+    if (rivals(g).length) g.phase = "steal"; else reveal(dex, g);
+    return true;
+  }
+
+  function steal(g, i, slot) {
+    if (g.phase !== "steal" || !rivals(g).includes(i) || slot === g.slot || g.steals.some(s => s.slot === slot)) return false;
+    g.players[i].tokens--;
+    g.steals.push({ p: i, slot });
+    return true;
+  }
+
+  function reward(p, tokens, mini) {
+    p.tokens = Math.min(MAX_TOKENS, p.tokens + tokens);
+    p.mini += mini;
+    while (p.mini >= MINI_PER_TOKEN && p.tokens < MAX_TOKENS) { p.mini -= MINI_PER_TOKEN; p.tokens++; }
+    p.mini = Math.min(p.mini, MINI_PER_TOKEN - 1);
+  }
+
+  function reveal(dex, g) {
+    const p = active(g), [n, f] = g.current, mon = dex.get(n), a = g.answers;
+    const checks = {
+      nombre: () => nameOk(dex, n, a.nombre), region: () => a.region === mon.gen,
+      tipo: () => mon.forms[f].types.includes(a.tipo), fase: () => a.fase === stage(dex, n),
+    };
+    const bonus = {};
+    for (const k of g.cfg.asks) if (a[k] !== undefined && a[k] !== "") bonus[k] = checks[k]();
+    const good = Object.keys(bonus).filter(k => bonus[k]);
+    const before = p.tokens * MINI_PER_TOKEN + p.mini;
+    reward(p, good.includes("nombre") ? 1 : 0, good.filter(k => k !== "nombre").length);
+    p.bonus += good.length;
+
+    const right = fits(p.cards, g.slot, n);
+    const at = p.cards.filter(c => c[0] < n).length;
+    const r = g.result = {
+      right, bonus, gained: p.tokens * MINI_PER_TOKEN + p.mini - before, thief: null,
+      between: [p.cards[at - 1]?.[0] ?? null, p.cards[at]?.[0] ?? null], line: p.cards.slice(),
+    };
+    const thief = right ? null : g.steals.find(s => fits(p.cards, s.slot, n));
+    if (right) { insert(p.cards, g.current); p.hits++; } else p.fails++;
+    if (thief) { r.thief = thief.p; insert(g.players[thief.p].cards, g.current); g.players[thief.p].steals++; }
+    if (!right && !thief) g.discard.push(g.current);
+    g.phase = "reveal";
+  }
+
+  function next(dex, g, rng = Math.random) {
+    if (g.phase !== "reveal") return;
+    const i = g.players.findIndex(p => won(g, p));
+    if (i >= 0) return finish(g, i);
+    if (g.players.length === 1 && g.cfg.lives && g.players[0].fails >= g.cfg.lives) return finish(g, null);
+    g.turn = (g.turn + 1) % g.players.length;
+    if (!g.turn) g.round++;
+    deal(dex, g, rng);
+  }
+
+  const api = { REGIONS, STAGES, MAX_TOKENS, MINI_PER_TOKEN, BUY_COST, DEFAULTS, readDex, stage, family, nameOk, pool,
+    minPool, create, fits, active, skip, buy, rivals, freeSlots, confirm, steal, reveal, next };
+  globalThis.Rules = api;
+  if (typeof module !== "undefined") module.exports = api;
+})();
