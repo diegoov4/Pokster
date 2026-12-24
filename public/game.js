@@ -104,9 +104,27 @@
   }
   setInterval(() => { const el = $("left"); if (el) el.textContent = Math.max(0, Math.ceil((until - Date.now()) / 1000)); }, 250);
 
+  // Un altavoz que es una Poké Ball, con un carril de neón hacia cada carta.
+  const SPEAKER = `<svg viewBox="0 0 520 420"><defs>
+      <linearGradient id="neon-la" x1="1" y1="0" x2="0" y2="1"><stop stop-color="#ff56b8" stop-opacity=".1"/><stop offset="1" stop-color="#ff56b8" stop-opacity=".85"/></linearGradient>
+      <linearGradient id="neon-lb" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#46e892" stop-opacity=".1"/><stop offset="1" stop-color="#46e892" stop-opacity=".8"/></linearGradient>
+      <linearGradient id="neon-lc" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffdc4d" stop-opacity=".1"/><stop offset="1" stop-color="#ffdc4d" stop-opacity=".85"/></linearGradient>
+      <linearGradient id="neon-me" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#8d8aa5"/><stop offset="1" stop-color="#e6e3f2"/></linearGradient>
+      <radialGradient id="neon-up" cx=".5" cy="1" r="1"><stop stop-color="#8d0f35"/><stop offset="1" stop-color="#ff3b5f"/></radialGradient>
+      <radialGradient id="neon-dn" cx=".5" cy="0" r="1"><stop stop-color="#8b88a3"/><stop offset="1" stop-color="#fff"/></radialGradient></defs>
+    <g stroke-width="4" stroke-linejoin="round"><path fill="url(#neon-la)" stroke="#ff56b8" d="M150 150C140 270 90 310 4 336V416H158C190 350 214 300 226 230Z"/>
+      <path fill="url(#neon-lb)" stroke="#46e892" d="M222 230L176 416H344L298 230Z"/>
+      <path fill="url(#neon-lc)" stroke="#ffdc4d" d="M370 150C380 270 430 310 516 336V416H362C330 350 306 300 294 230Z"/></g>
+    <circle cx="260" cy="148" r="142" fill="url(#neon-me)"/><circle cx="260" cy="148" r="120" fill="#0c0920"/>
+    ${[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => `<circle cx="${260 + x * 93}" cy="${148 + y * 93}" r="7" fill="#2c2942" stroke="#fff" stroke-opacity=".6"/>`).join("")}
+    <path fill="url(#neon-up)" d="M152 138A108 108 0 0 1 368 138Z"/><path fill="url(#neon-dn)" d="M152 158A108 108 0 0 0 368 158Z"/>
+    <g fill="none" stroke="#0c0920" stroke-opacity=".22" stroke-width="3"><circle cx="260" cy="148" r="90"/><circle cx="260" cy="148" r="70"/></g>
+    <circle cx="260" cy="148" r="46" fill="#0c0920"/><circle cx="260" cy="148" r="32" fill="url(#neon-me)"/><circle cx="260" cy="148" r="21" fill="#17142c"/><circle cx="253" cy="140" r="6" fill="#fff" opacity=".75"/></svg>`;
+  const NEON = ["pink", "cyan", "sun", "green", "orange", "violet", "coral", "lime", "sky"];
+  const tone = i => `var(--${NEON[i % NEON.length]})`; // color de cada jugador y de cada generación
   const hero = (text, extra = "") => `<header class="hero">
-      <div><h1>Pokster</h1><p>${text}</p>${extra}<button class="ghost" data-a="rules">Cómo se juega</button></div>
-      <div class="fan" aria-hidden="true">${[[1, 0], [25, 0], [150, 0]].map((c, i) => `<div class="card">${sprite(c, i === 1 ? "dark" : "")}<b>${i === 1 ? "#????" : num(c[0])}</b></div>`).join("")}</div>
+      <div><h1>Pokster</h1>${extra}<p>${text}</p><button class="ghost" data-a="rules">Cómo se juega</button></div>
+      <div class="fan" aria-hidden="true">${SPEAKER}${[[1, 0], [25, 0], [150, 0]].map((c, i) => `<div class="card" style="--g:var(--${["pink", "green", "sun"][i]})">${sprite(c, i === 1 ? "dark" : "")}<b>${i === 1 ? "#????" : num(c[0])}</b></div>`).join("")}</div>
     </header>`;
   const credits = `<footer>Juego de fans sin ánimo de lucro, sin relación con Nintendo, The Pokémon Company ni Hitster. Datos, dibujos y gritos de <a href="https://pokeapi.co">PokeAPI</a>.</footer>`;
 
@@ -115,7 +133,7 @@
     const err = homeError ? `<p class="err" role="alert">${esc(homeError)}</p>` : "";
     const code = codeDraft || invited;
     app.className = "setup home";
-    app.innerHTML = hero("¿Va antes o después en la Pokédex? Coloca cada Pokémon en tu línea y sé el primero en reunir las cartas, o jugad en equipo.") +
+    app.innerHTML = hero("Coloca cada Pokémon en tu línea y sé el primero en reunir las cartas, o jugad en equipo.", `<p class="sign">¿Antes o después en la Pokédex?</p>`) +
       `<div class="panel doors">
         <section class="online"><h2>Cada uno con su móvil</h2><p class="note">Competitivo o cooperativo. Crea una partida y comparte el código, o entra en la de otra persona.</p>
           ${nameField}${err}
@@ -144,7 +162,7 @@
         <p class="note">Escanead el QR o entrad en ${esc(location.host)} y escribid el código.</p>
         <button data-a="share">Compartir enlace</button></section>
       <section class="panel linep"><h2>Jugadores (${n} de ${net.max})</h2>
-        <ul class="people">${net.players.map((p, i) => `<li><b>${esc(p.name)}</b><small>${[i === net.me && "tú", i === net.host && "organiza", !p.on && "sin conexión"].filter(Boolean).join(", ")}</small>${host && i !== net.me ? `<button class="x" data-a="kick" data-v="${i}" aria-label="Sacar a ${esc(p.name)}">×</button>` : ""}</li>`).join("")}</ul>
+        <ul class="people">${net.players.map((p, i) => `<li style="--p:${tone(i)}"><b>${esc(p.name)}</b><small>${[i === net.me && "tú", i === net.host && "organiza", !p.on && "sin conexión"].filter(Boolean).join(", ")}</small>${host && i !== net.me ? `<button class="x" data-a="kick" data-v="${i}" aria-label="Sacar a ${esc(p.name)}">×</button>` : ""}</li>`).join("")}</ul>
         <h2>Ajustes</h2><ul class="opts">${list.map(t => `<li>${t}</li>`).join("")}</ul>
         <div class="go">${host ? `<button data-a="edit">Cambiar ajustes</button><button class="main" data-a="begin" ${n < 2 ? "disabled" : ""}>${n < 2 ? "Esperando a más gente" : "Empezar partida"}</button>`
           : `<p>Esperando a que ${esc(net.players[net.host].name)} empiece la partida…</p>`}</div></section></div>`;
@@ -264,7 +282,7 @@
       ${fam.length > 1 ? `<div class="fam" aria-label="Línea evolutiva">${fam.map(r => `<div>${r.map(n => `<span class="${n === c[0] ? "me" : ""}">${sprite([n, 0], "", dex.get(n).es)}<small>${num(n)}</small></span>`).join("")}</div>`).join("<b>›</b>")}</div>` : `<p>No tiene evoluciones.</p>`}</div>`;
   }
 
-  const cardHtml = c => `<div class="card">${sprite(c)}<b>${num(c[0])}</b><small>${esc(dex.get(c[0]).es)}</small></div>`;
+  const cardHtml = c => `<div class="card" style="--g:${tone(dex.get(c[0]).gen - 1)}">${sprite(c)}<b>${num(c[0])}</b><small>${esc(dex.get(c[0]).es)}</small></div>`;
   function lineHtml() {
     const p = R.active(g), r = g.result, open = g.phase === "reveal", cards = open ? r.line : p.cards;
     const votes = Object.values(net?.votes || {});
@@ -337,7 +355,7 @@
       <header class="top"><h1>Pokster</h1>${net ? `<button class="ghost" data-a="invite">Sala ${net.code}</button>` : ""}
         <button class="ghost" data-a="mute" id="mute" aria-pressed="${mute}">${mute ? "Activar sonido" : "Silenciar"}</button>
         <button class="ghost" data-a="rules">Reglas</button><button class="ghost" data-a="quit">Salir</button></header>
-      <ul class="players">${g.team ? teamHtml() : g.players.map((x, i) => `<li class="${i === g.turn ? "on" : ""}${net && !net.players[i].on ? " away" : ""}"><b>${esc(x.name)}${seat() === i && x.name !== "Tú" ? " (tú)" : ""}</b>
+      <ul class="players">${g.team ? teamHtml() : g.players.map((x, i) => `<li style="--p:${tone(i)}" class="${i === g.turn ? "on" : ""}${net && !net.players[i].on ? " away" : ""}"><b>${esc(x.name)}${seat() === i && x.name !== "Tú" ? " (tú)" : ""}</b>
         <span class="count">${x.cards.length}${g.cfg.goal ? `<small>/${g.cfg.goal}</small>` : ""}</span>
         <span class="balls" role="img" aria-label="${x.tokens} Poké Balls y ${x.mini} puntos">${Array.from({ length: R.MAX_TOKENS }, (_, k) => ball(k < x.tokens)).join("")}
         ${g.cfg.asks.length ? `<em>${"●".repeat(x.mini)}${"○".repeat(R.MINI_PER_TOKEN - x.mini)}</em>` : ""}</span></li>`).join("")}</ul>
