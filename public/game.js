@@ -44,7 +44,7 @@
   const myTurn = () => seat() === null || seat() === g.turn;
   const turnName = () => g.players[g.turn].name;
   const cardKey = x => [x.round, x.turn, ...(x.current || [])].join("-");
-  const canSteal = () => seat() !== null && g.phase === "steal" && !(net ? net.passed.includes(net.me) : g.done === cardKey(g)) && R.rivals(g).includes(seat()) && R.freeSlots(g) > 0;
+  const canSteal = () => seat() !== null && g.phase === "steal" && !(net ? net.passed.includes(net.me) : g.done === cardKey(g)) && R.rivals(g).includes(seat()) && R.freeSlots(dex, g) > 0;
   const roomUrl = code => `${location.origin}${location.pathname}?sala=${code}`;
   const setUrl = code => { try { history.replaceState(null, "", code ? "?sala=" + code : location.pathname); } catch {} };
   let toastTimer;
@@ -292,7 +292,7 @@
       const s = g.steals.find(x => x.slot === i);
       if (g.slot === i) h += ghost(open ? (r.right ? "ok" : "ko") : "mine", open ? (r.right ? "¡Bien!" : "Aquí no") : g.phase === "steal" || !myTurn() ? turnName() : "¿Aquí?");
       else if (s) h += ghost(open ? (r.thief === s.p ? "ok" : "ko") : "thief", g.players[s.p].name);
-      else if ((g.phase === "place" && (myTurn() || g.team)) || (g.phase === "steal" && thief !== null)) {
+      else if (R.slotOpen(dex, g, i) && ((g.phase === "place" && (myTurn() || g.team)) || (g.phase === "steal" && thief !== null))) {
         const a = cards[i - 1], b = cards[i];
         const v = votes.filter(x => x === i).length;
         h += `<button class="slot${v ? " voted" : ""}" id="slot-${i}" data-a="slot" data-v="${i}" aria-label="${!a ? `Antes de ${num(b[0])}` : !b ? `Después de ${num(a[0])}` : `Entre ${num(a[0])} y ${num(b[0])}`}${v ? `, ${count(v, "voto", "votos")}` : ""}">${v || "+"}</button>`;
@@ -331,7 +331,7 @@
       <button data-a="buy" id="buy" ${p.tokens < R.BUY_COST ? "disabled" : ""}>Carta gratis <small>${R.BUY_COST} balls</small></button>
       <button class="main" id="ok" data-a="confirm" ${g.slot === null ? "disabled" : ""}>${g.slot === null ? "Elige un hueco" : "Confirmar"}</button>`;
     if (g.phase === "steal") {
-      const who = R.freeSlots(g) > 0 ? R.rivals(g) : [];
+      const who = R.freeSlots(dex, g) > 0 ? R.rivals(g) : [];
       return thief !== null ? `<p><b>${esc(g.players[thief].name)}</b>, toca el hueco donde crees que va.</p><button data-a="thief" id="nothief">Cancelar</button>`
         : `<p>${who.length ? `¿Alguien cree que ${esc(name)} falla? Robar cuesta 1 ball.` : "No quedan más robos."}</p>${who.map(i => `<button data-a="thief" id="th-${i}" data-v="${i}">Roba ${esc(g.players[i].name)}</button>`).join("")}<button class="main" id="ok" data-a="reveal">Revelar</button>`;
     }
@@ -573,8 +573,8 @@
     const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (!d) return;
     e.preventDefault();
-    const max = R.active(g).cards.length;
-    acts.slot(g.slot === null ? (d > 0 ? 0 : max) : Math.max(0, Math.min(max, g.slot + d)));
+    const all = R.openSlots(dex, g), at = all.indexOf(g.slot);
+    acts.slot(at < 0 ? all.at(d > 0 ? 0 : -1) : all[Math.max(0, Math.min(all.length - 1, at + d))]);
   });
 
   const back = store.get("room", null);

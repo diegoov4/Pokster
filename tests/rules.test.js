@@ -183,3 +183,23 @@ test("el tipo exige todos los que tiene", () => {
   assert.equal(ask(25, 13), true);       // formato antiguo
   assert.equal(ask(25, []), undefined);  // sin contestar
 });
+
+test("no hay hueco donde no cabe ningún número", () => {
+  const line = (gens, ...ns) => { const g = R.create(dex, cfg({ gens }), seeded(8)); g.players[0].cards = ns.map(n => [n, 0]); g.slot = null; return g; };
+  const all = R.DEFAULTS.gens;
+  assert.deepEqual(R.openSlots(dex, line(all, 62, 63)), [0, 2]);
+  assert.deepEqual(R.openSlots(dex, line(all, 62, 64)), [0, 1, 2]);
+  assert.deepEqual(R.openSlots(dex, line(all, 1, 2, 1024, 1025)), [2]);
+  assert.deepEqual(R.openSlots(dex, line([1], 10, 151)), [0, 1]);
+  assert.deepEqual(R.openSlots(dex, line([1, 3], 151, 252)), [0, 2]);
+  const g = line(all, 62, 63);
+  g.slot = 0; assert.equal(R.freeSlots(dex, g), 1);
+  for (let s = 1; s < 200; s++) { R.botPlay(dex, g, "facil", seeded(s * 7)); assert.notEqual(g.slot, 1); }
+});
+
+test("el hueco correcto siempre está disponible", () => {
+  for (let s = 1; s <= 60; s++) {
+    const rng = seeded(s * 13), g = R.create(dex, cfg({ gens: [1 + s % 9], goal: 15 }), rng);
+    while (g.phase !== "over") { g.slot = rightSlot(g); assert.ok(R.slotOpen(dex, g, g.slot)); R.confirm(dex, g); R.next(dex, g, rng); }
+  }
+});

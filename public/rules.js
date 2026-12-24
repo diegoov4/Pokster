@@ -157,7 +157,15 @@
 
   const rivals = g => g.team ? [] : g.players.map((_, i) => i).filter(i =>
     i !== g.turn && g.players[i].tokens > 0 && !g.steals.some(s => s.p === i));
-  const freeSlots = g => active(g).cards.length - g.steals.length;
+  // Un hueco solo existe si cabe algún número de las generaciones en juego: entre el 62 y el 63 no hay nada.
+  function slotOpen(dex, g, slot) {
+    const cards = active(g).cards, lo = cards[slot - 1]?.[0] ?? 0, hi = cards[slot]?.[0] ?? dex.size + 1;
+    for (let n = lo + 1; n < hi; n++) if (g.cfg.gens.includes(dex.get(n).gen)) return true;
+    return false;
+  }
+  const openSlots = (dex, g) => Array.from({ length: active(g).cards.length + 1 }, (_, i) => i).filter(i => slotOpen(dex, g, i));
+  // Huecos que quedan para robar
+  const freeSlots = (dex, g) => openSlots(dex, g).filter(i => i !== g.slot && !g.steals.some(s => s.slot === i)).length;
 
   function confirm(dex, g) {
     if (g.phase !== "place" || g.slot === null) return false;
@@ -251,7 +259,8 @@
     const all = [...dex.values()].filter(p => g.cfg.gens.includes(p.gen)).map(p => p.n);
     const bell = Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
     const n = g.current[0] + bell * LEVELS[level].blur * (all.at(-1) - all[0]);
-    return active(g).cards.filter(c => c[0] < n).length;
+    const want = active(g).cards.filter(c => c[0] < n).length;
+    return openSlots(dex, g).reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a);
   }
 
   // Jugada de la máquina: hueco y respuestas a los mini retos.
@@ -287,7 +296,7 @@
   }
 
   const api = { REGIONS, STAGES, MAX_TOKENS, MINI_PER_TOKEN, BUY_COST, DEFAULTS, readDex, stage, family, nameOk, cleanTypes, pool,
-    minPool, create, fits, active, skip, buy, rivals, freeSlots, confirm, steal, reveal, next, skipTurn, join, cleanCfg, botPlay, botSteal, botBuys };
+    minPool, create, fits, active, skip, buy, rivals, slotOpen, openSlots, freeSlots, confirm, steal, reveal, next, skipTurn, join, cleanCfg, botPlay, botSteal, botBuys };
   globalThis.Rules = api;
   if (typeof module !== "undefined") module.exports = api;
 })();

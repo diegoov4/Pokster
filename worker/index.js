@@ -111,7 +111,7 @@ export class Room extends DurableObject {
   // Quién puede robar todavía: conectado, con balls, sin haber pasado y con algún hueco libre.
   pending(ids) {
     const r = this.room;
-    return R.freeSlots(r.g) < 1 ? [] : R.rivals(r.g).filter(i => this.online(i, ids) && !r.passed.includes(i));
+    return R.freeSlots(dex, r.g) < 1 ? [] : R.rivals(r.g).filter(i => this.online(i, ids) && !r.passed.includes(i));
   }
   settle(ids) {
     if (this.room.g?.phase === "steal" && !this.pending(ids).length) this.reveal();
@@ -129,7 +129,7 @@ export class Room extends DurableObject {
     const i = r.players.findIndex(p => p.id === ws.deserializeAttachment());
     if (i < 0) return;
     const host = i === r.host, g = r.g, mine = g && g.turn === i;
-    const slotOk = g && Number.isInteger(m.slot) && m.slot >= 0 && m.slot <= R.active(g).cards.length;
+    const slotOk = g && Number.isInteger(m.slot) && m.slot >= 0 && m.slot <= R.active(g).cards.length && R.slotOpen(dex, g, m.slot);
     const moment = () => r.g && [r.g.round, r.g.turn, r.g.current, r.g.phase, R.active(r.g).cards.length].join();
     const before = moment();
     let note;
