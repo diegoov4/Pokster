@@ -85,7 +85,7 @@ footer{color:#fff;font-size:14px;padding:24px 0 8px}footer a{color:inherit}
 .wave{height:200px;display:flex;align-items:center;gap:8px}.wave i{width:12px;border-radius:6px;background:var(--blue)}
 .pop{animation:pop .45s}@keyframes pop{0%{transform:scale(.6)}60%{transform:scale(1.1)}}
 .info{display:grid;gap:6px}.info h2{font-size:30px}
-.type{padding:2px 10px;border-radius:99px;background:var(--c);color:#111;font-weight:700;font-size:14px}
+.type{display:inline-flex;align-items:center;gap:6px;padding:3px 12px 3px 10px;border-radius:99px;background:var(--c);color:#111;font-weight:700;font-size:14px}
 .fam{display:flex;align-items:center;gap:6px}.fam div{display:flex;flex-wrap:wrap;gap:4px}
 .fam span{width:58px;text-align:center;border-radius:8px;line-height:1.2;padding-bottom:3px}.fam .me{background:var(--lcd)}
 .asks h2{margin-bottom:10px}
@@ -94,7 +94,14 @@ footer{color:#fff;font-size:14px;padding:24px 0 8px}footer a{color:inherit}
 .tabs small{color:var(--soft);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tabs [aria-expanded=true]{border-color:var(--blue)}.tabs .set{background:var(--lcd)}.tabs .set small{color:inherit}
 .asks .chip{padding:6px 12px}
-.asks .chip[style]{border-left:12px solid var(--c)}
+.ti{display:inline-block;flex:none;width:28px;height:28px;border-radius:50%;background:url(types.png) 0 0/1800% 100%}
+.type .ti{width:24px;height:24px;margin-left:-6px}
+.asks .row:has(.ti){display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:6px;margin-top:10px}
+.asks .chip:has(.ti){display:flex;align-items:center;gap:5px;padding:4px 4px 4px 6px;font-size:14px}
+.asks .chip .ti{width:24px;height:24px}
+.tabs small:has(.ti){white-space:normal}
+.chip[aria-pressed=true] .ti{box-shadow:0 0 0 2px var(--panel)}
+.tabs .ti{width:18px;height:18px;margin-right:4px;vertical-align:-4px}
 .line{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:stretch}
 .slot{width:44px;min-height:140px;padding:0;border-style:dashed;border-color:var(--blue);color:var(--blue);font-size:26px}
 .slot:hover{background:var(--lcd)}

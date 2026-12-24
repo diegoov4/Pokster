@@ -13,6 +13,7 @@ CACHE = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / ".cache")
 CSV = "https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/"
 ART = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/"
 CRY = "https://raw.githubusercontent.com/PokeAPI/cries/main/cries/pokemon/latest/"
+TYPE_ICON = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/types/generation-viii/sword-shield/small/"
 RATE, GAP = 22050, 0.3  # gritos: mono, con silencio entre uno y otro
 ULTRA = {*range(793, 800), *range(803, 807)}
 CELL, SIDE = 256, 4  # cada atlas: 4x4 dibujos de 256 px
@@ -135,6 +136,14 @@ def build_atlas(number, blobs):
     sheet.save(ROOT / "public/img" / f"{number}.webp", quality=80, method=4)
 
 
+def build_type_icons():
+    """Los 18 iconos de tipo en una tira horizontal, en el orden de su número."""
+    strip = Image.new("RGBA", (18 * 60, 60))
+    for t in range(1, 19):
+        strip.paste(Image.open(io.BytesIO(get(f"{TYPE_ICON}{t}.png"))).convert("RGBA"), ((t - 1) * 60, 0))
+    strip.save(ROOT / "public/types.png", optimize=True)
+
+
 def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     pokemon = {int(p["id"]): p for p in table("pokemon")}
@@ -144,6 +153,7 @@ def main():
     for t in table("pokemon_types"):
         types[int(t["pokemon_id"])].append(int(t["type_id"]))
     type_names = {k: v["7"][0] for k, v in names(table("type_names"), "type_id", "name").items() if k <= 18}
+    build_type_icons()
     species, todo = [], []
     for s in table("pokemon_species"):
         n = int(s["id"])

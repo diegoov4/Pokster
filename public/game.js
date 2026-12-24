@@ -239,15 +239,16 @@
     if (k === "tipo") return R.cleanTypes(v).map(t => TYPES[t]).join(" y ");
     return v === undefined || v === "" ? "" : k === "nombre" ? v : options[k]().find(o => o[0] === v)[1];
   };
-  const typeTag = t => `<span class="type" style="--c:${TYPE_COLOR[t]}">${esc(TYPES[t])}</span>`;
+  const typeIcon = t => `<i class="ti" aria-hidden="true" style="background-position:${(t - 1) * 100 / 17}% 0"></i>`;
+  const typeTag = t => `<span class="type" style="--c:${TYPE_COLOR[t]}">${typeIcon(t)}${esc(TYPES[t])}</span>`;
 
   function asksHtml() {
     if (!g.cfg.asks.length) return "";
     const list = ASKS.filter(a => g.cfg.asks.includes(a[0]));
     return `<section class="asks"><h2>Mini retos</h2><div class="tabs">${list.map(([k, t, s]) =>
-      `<button data-a="tab" data-v="${k}" id="tab-${k}" aria-expanded="${tab === k}" class="${answerText(k) ? "set" : ""}"><b>${t}</b><small>${esc(answerText(k) || "+" + s)}</small></button>`).join("")}</div>
+      `<button data-a="tab" data-v="${k}" id="tab-${k}" aria-expanded="${tab === k}" class="${answerText(k) ? "set" : ""}"><b>${t}</b><small>${k === "tipo" ? R.cleanTypes(g.answers.tipo).map(typeIcon).join("") : ""}${esc(answerText(k) || "+" + s)}</small></button>`).join("")}</div>
       ${!tab ? "" : tab === "nombre" ? `<input id="guess" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="Escríbelo como suena" aria-label="Nombre del Pokémon" value="${esc(g.answers.nombre ?? "")}">`
-        : `${tab === "tipo" ? `<p class="note">Marca su tipo, o los dos si tiene dos. Hay que acertarlos todos.</p>` : ""}<div class="row">${options[tab]().map(([v, t]) => `<button class="chip" id="o-${v}" data-a="answer" data-v="${v}" aria-pressed="${tab === "tipo" ? R.cleanTypes(g.answers.tipo).includes(v) : g.answers[tab] === v}" ${tab === "tipo" ? `style="--c:${TYPE_COLOR[v]}"` : ""}>${t}</button>`).join("")}</div>`}</section>`;
+        : `${tab === "tipo" ? `<p class="note">Marca su tipo, o los dos si tiene dos. Hay que acertarlos todos.</p>` : ""}<div class="row">${options[tab]().map(([v, t]) => `<button class="chip" id="o-${v}" data-a="answer" data-v="${v}" aria-pressed="${tab === "tipo" ? R.cleanTypes(g.answers.tipo).includes(v) : g.answers[tab] === v}">${tab === "tipo" ? typeIcon(v) : ""}${t}</button>`).join("")}</div>`}</section>`;
   }
 
   function screenHtml() {
