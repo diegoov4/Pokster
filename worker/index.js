@@ -176,6 +176,7 @@ export class Room extends DurableObject {
       case "answer": // cooperativo: los mini retos los resuelve cualquiera
         if (!g?.team || g.phase !== "place" || !g.cfg.asks.includes(m.k)) return;
         if (m.k === "nombre") g.answers.nombre = String(m.v ?? "").slice(0, 30);
+        else if (m.k === "tipo") g.answers.tipo = R.cleanTypes(m.v);
         else if (Number.isInteger(m.v)) g.answers[m.k] = m.v;
         else delete g.answers[m.k];
         break;
@@ -195,7 +196,8 @@ export class Room extends DurableObject {
         if (!g.team) {
           const a = m.answers ?? {};
           g.answers = { nombre: String(a.nombre ?? "").slice(0, 30) };
-          for (const k of ["region", "tipo", "fase"]) if (Number.isInteger(a[k])) g.answers[k] = a[k];
+          g.answers.tipo = R.cleanTypes(a.tipo);
+          for (const k of ["region", "fase"]) if (Number.isInteger(a[k])) g.answers[k] = a[k];
         }
         r.passed = [];
         R.confirm(dex, g);

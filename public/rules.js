@@ -35,24 +35,44 @@
 
   const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-  function near(a, b) { // iguales o a una errata de distancia
-    if (a === b) return true;
-    if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
-    let i = 0;
-    while (i < a.length && a[i] === b[i]) i++;
-    return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+  // Cómo suena un nombre escrito de oído en español: "yiglipaf" y "Jigglypuff" quedan casi iguales.
+  const SOUNDS = [[/^es(?=[^aeiou])/, "s"], [/([bdgkptz])le$/, "$1el"], [/i([dklmnt])e$/, "ai$1"], [/a([dklmntv])e$/, "ei$1"], [/ew/g, "iu"], [/ph/g, "f"], [/sch|sh|ch/g, "x"], [/ck|qu|q/g, "k"], [/gh/g, "g"], [/wh|w/g, "u"], [/h/g, ""],
+    [/ee|ea/g, "i"], [/oo|ou/g, "u"], [/c(?=[eiy])/g, "s"], [/c/g, "k"], [/z/g, "s"], [/v/g, "b"], [/ll|[jy]/g, "i"], [/(.)\1+/g, "$1"]];
+  const ear = s => SOUNDS.reduce((t, [a, b]) => t.replace(a, b), s);
+
+  function edits(a, b) { // letras de diferencia
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1]));
+      row = next;
+    }
+    return row[b.length];
+  }
+  const allowed = n => n < 4 ? 0 : n < 6 ? 1 : n < 9 ? 2 : 3;
+
+  // No hace falta la ortografía exacta: vale si se parece lo suficiente (escrito o de oído)
+  // y ningún otro Pokémon se parece más a lo escrito.
+  function nameOk(dex, n, text) {
+    const full = String(text || "");
+    const bare = full.replace(/(^|\s)(mega|gigamax|primigenio|(de )?(alola|galar|hisui|paldea))(?=\s|$)/gi, " ");
+    const t = plain(bare) || plain(full);
+    if (!t) return false;
+    const heard = ear(t);
+    const far = p => Math.min(...[p.es, p.en].filter(Boolean).map(x => {
+      const w = plain(x);
+      return w === t ? -1 : Math.min(edits(w, t), edits(ear(w), heard));
+    }));
+    const me = dex.get(n), mine = far(me);
+    if (mine < 0) return true;
+    if (mine > allowed(Math.min(t.length, plain(me.es).length))) return false;
+    for (const p of dex.values()) if (p.n !== n && far(p) < mine) return false;
+    return true;
   }
 
-  // Se perdona una errata, salvo que lo escrito sea justo el nombre de otro Pokémon.
-  function nameOk(dex, n, text) {
-    const t = plain(text || "");
-    if (!t) return false;
-    const mine = p => [p.es, p.en].filter(Boolean).map(plain);
-    const me = mine(dex.get(n));
-    if (me.includes(t)) return true;
-    for (const p of dex.values()) if (mine(p).includes(t)) return false;
-    return me.some(x => near(x, t));
-  }
+  // Tipos marcados: uno o dos, sin repetir. Acepta también el número suelto de partidas antiguas.
+  const cleanTypes = v => [...new Set([].concat(v ?? []))].filter(t => Number.isInteger(t) && t >= 1 && t <= 18).slice(0, 2);
+  const sameTypes = (a, b) => a.length === b.length && a.every(t => b.includes(t));
 
   function pool(dex, cfg) {
     const out = [];
@@ -163,10 +183,10 @@
     const p = active(g), [n, f] = g.current, mon = dex.get(n), a = g.answers;
     const checks = {
       nombre: () => nameOk(dex, n, a.nombre), region: () => a.region === mon.gen,
-      tipo: () => mon.forms[f].types.includes(a.tipo), fase: () => a.fase === stage(dex, n),
+      tipo: () => sameTypes(cleanTypes(a.tipo), mon.forms[f].types), fase: () => a.fase === stage(dex, n),
     };
     const bonus = {};
-    for (const k of g.cfg.asks) if (a[k] !== undefined && a[k] !== "") bonus[k] = checks[k]();
+    for (const k of g.cfg.asks) if (a[k] !== undefined && a[k] !== "" && a[k]?.length !== 0) bonus[k] = checks[k]();
     const good = Object.keys(bonus).filter(k => bonus[k]);
     const before = p.tokens * MINI_PER_TOKEN + p.mini;
     reward(p, good.includes("nombre") ? 1 : 0, good.filter(k => k !== "nombre").length);
@@ -237,8 +257,8 @@
   // Jugada de la máquina: hueco y respuestas a los mini retos.
   function botPlay(dex, g, level, rng = Math.random) {
     const [n, f] = g.current, mon = dex.get(n), any = a => a[Math.floor(rng() * a.length)];
-    const right = { nombre: mon.es, region: mon.gen, tipo: mon.forms[f].types[0], fase: stage(dex, n) };
-    const other = { nombre: "", region: any(g.cfg.gens), tipo: 1 + Math.floor(rng() * 18), fase: Math.floor(rng() * 4) };
+    const right = { nombre: mon.es, region: mon.gen, tipo: mon.forms[f].types, fase: stage(dex, n) };
+    const other = { nombre: "", region: any(g.cfg.gens), tipo: [1 + Math.floor(rng() * 18)], fase: Math.floor(rng() * 4) };
     g.answers = {};
     for (const k of g.cfg.asks) g.answers[k] = rng() < LEVELS[level].know ? right[k] : other[k];
     g.slot = guess(dex, g, level, rng);
@@ -266,7 +286,7 @@
     };
   }
 
-  const api = { REGIONS, STAGES, MAX_TOKENS, MINI_PER_TOKEN, BUY_COST, DEFAULTS, readDex, stage, family, nameOk, pool,
+  const api = { REGIONS, STAGES, MAX_TOKENS, MINI_PER_TOKEN, BUY_COST, DEFAULTS, readDex, stage, family, nameOk, cleanTypes, pool,
     minPool, create, fits, active, skip, buy, rivals, freeSlots, confirm, steal, reveal, next, skipTurn, join, cleanCfg, botPlay, botSteal, botBuys };
   globalThis.Rules = api;
   if (typeof module !== "undefined") module.exports = api;

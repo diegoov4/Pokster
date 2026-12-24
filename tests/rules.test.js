@@ -74,7 +74,7 @@ test("robo: cuesta una ball y se lleva la carta solo si el titular falla", () =>
 test("mini retos: 3 puntos hacen una ball, el nombre da otra y el tope es 5", () => {
   const g = R.create(dex, cfg({}), seeded(9));
   const [n, f] = g.current, m = dex.get(n);
-  g.answers = { nombre: m.es, region: m.gen, tipo: m.forms[f].types[0], fase: R.stage(dex, n) };
+  g.answers = { nombre: m.es, region: m.gen, tipo: m.forms[f].types, fase: R.stage(dex, n) };
   g.slot = wrongSlot(g); R.confirm(dex, g);
   assert.deepEqual([g.players[0].tokens, g.players[0].mini, g.result.gained], [4, 0, 6]);
   R.next(dex, g);
@@ -148,4 +148,38 @@ test("la máquina acierta más cuanto más nivel, y sus partidas terminan", () =
   }
   console.log("aciertos", rate);
   assert.ok(rate.facil < rate.normal - 0.08 && rate.normal < rate.dificil - 0.08);
+});
+
+test("nombres escritos de oído", () => {
+  const by = Object.fromEntries([...dex.values()].flatMap(p => [[p.en || p.es, p.n], [p.es, p.n]]));
+  const yes = { Jigglypuff: "yiglipaf", Charizard: "charisar", Pikachu: "picachu", Bulbasaur: "bulbasor", Squirtle: "escuirtel", Mewtwo: "miutu",
+    Gyarados: "guiarados", Rayquaza: "raicuaza", Feraligatr: "feraligator", Snorlax: "esnorlax", Dragonite: "dragonait", Arcanine: "arcanain",
+    Typhlosion: "tiflosion", Lucario: "lukario", Greninja: "greninya", Sylveon: "silveon", Vaporeon: "baporeon", Butterfree: "buterfri",
+    Alakazam: "alacasam", Eevee: "ivi", Beedrill: "bidril", Gengar: "guengar", Machamp: "machamp", Wobbuffet: "wobufet", Meganium: "meganium" };
+  const failed = Object.entries(yes).filter(([p, t]) => !R.nameOk(dex, by[p], t));
+  assert.deepEqual(failed, []);
+  assert.ok(R.nameOk(dex, 6, "Mega Charizard") && R.nameOk(dex, 19, "ratata de alola"));
+  for (const [n, t] of [[25, "raichu"], [150, "mew"], [30, "nidorino"], [6, "charmeleon"], [6, "charmander"], [311, "minun"], [133, "a"], [25, "pi"], [1, "ivysaur"]])
+    assert.ok(!R.nameOk(dex, n, t), t);
+});
+
+test("ningún nombre exacto vale para otro Pokémon", () => {
+  const all = [...dex.values()];
+  for (const p of all) for (const q of [all[p.n % 1025], all[(p.n * 7) % 1025], ...p.next.map(n => dex.get(n))])
+    assert.equal(R.nameOk(dex, q.n, p.es), q.n === p.n || (p.n === 29 && q.n === 32) || (p.n === 32 && q.n === 29), p.es + " / " + q.es);
+});
+
+test("el tipo exige todos los que tiene", () => {
+  const ask = (n, tipo) => {
+    const g = R.create(dex, cfg({ asks: ["tipo"] }), seeded(4));
+    g.current = [n, 0]; g.answers = { tipo }; g.slot = 0; R.confirm(dex, g);
+    return g.result.bonus.tipo;
+  };
+  assert.equal(ask(6, [3, 10]), true);   // Charizard: Fuego y Volador, en cualquier orden
+  assert.equal(ask(6, [10]), false);
+  assert.equal(ask(6, [10, 16]), false);
+  assert.equal(ask(25, [13]), true);     // Pikachu: solo Eléctrico
+  assert.equal(ask(25, [13, 3]), false);
+  assert.equal(ask(25, 13), true);       // formato antiguo
+  assert.equal(ask(25, []), undefined);  // sin contestar
 });

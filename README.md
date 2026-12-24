@@ -33,7 +33,7 @@ La versión publicada está en https://pokster.diego-ov4.workers.dev. Se subió 
 - Empiezas con 1 carta y 2 Poké Balls (máximo 5).
 - Aparece un Pokémon misterioso y eliges su hueco. Las formas usan el número de su especie.
 - **Poké Balls:** 1 cambia el Pokémon, 1 intenta robar la carta de otro jugador, 3 dan una carta ya colocada.
-- **Mini retos:** el nombre da 1 Poké Ball; región, tipo y fase evolutiva dan 1 punto, y 3 puntos hacen otra Poké Ball.
+- **Mini retos:** el nombre da 1 Poké Ball; región, tipo y fase evolutiva dan 1 punto, y 3 puntos hacen otra Poké Ball. El nombre vale escrito de oído o con erratas; en el tipo hay que acertar los dos si tiene dos.
 - En solitario pierdes al llegar al límite de fallos.
 
 Con varios móviles, los demás tienen 25 segundos para robar o pasar. Se puede entrar con la partida empezada y volver tras una desconexión.

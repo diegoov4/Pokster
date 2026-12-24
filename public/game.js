@@ -236,6 +236,7 @@
   };
   const answerText = k => {
     const v = g.answers[k];
+    if (k === "tipo") return R.cleanTypes(v).map(t => TYPES[t]).join(" y ");
     return v === undefined || v === "" ? "" : k === "nombre" ? v : options[k]().find(o => o[0] === v)[1];
   };
   const typeTag = t => `<span class="type" style="--c:${TYPE_COLOR[t]}">${esc(TYPES[t])}</span>`;
@@ -245,8 +246,8 @@
     const list = ASKS.filter(a => g.cfg.asks.includes(a[0]));
     return `<section class="asks"><h2>Mini retos</h2><div class="tabs">${list.map(([k, t, s]) =>
       `<button data-a="tab" data-v="${k}" id="tab-${k}" aria-expanded="${tab === k}" class="${answerText(k) ? "set" : ""}"><b>${t}</b><small>${esc(answerText(k) || "+" + s)}</small></button>`).join("")}</div>
-      ${!tab ? "" : tab === "nombre" ? `<input id="guess" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="¿Quién es ese Pokémon?" aria-label="Nombre del Pokémon" value="${esc(g.answers.nombre ?? "")}">`
-        : `<div class="row">${options[tab]().map(([v, t]) => `<button class="chip" id="o-${v}" data-a="answer" data-v="${v}" aria-pressed="${g.answers[tab] === v}" ${tab === "tipo" ? `style="--c:${TYPE_COLOR[v]}"` : ""}>${t}</button>`).join("")}</div>`}</section>`;
+      ${!tab ? "" : tab === "nombre" ? `<input id="guess" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="30" placeholder="Escríbelo como suena" aria-label="Nombre del Pokémon" value="${esc(g.answers.nombre ?? "")}">`
+        : `${tab === "tipo" ? `<p class="note">Marca su tipo, o los dos si tiene dos. Hay que acertarlos todos.</p>` : ""}<div class="row">${options[tab]().map(([v, t]) => `<button class="chip" id="o-${v}" data-a="answer" data-v="${v}" aria-pressed="${tab === "tipo" ? R.cleanTypes(g.answers.tipo).includes(v) : g.answers[tab] === v}" ${tab === "tipo" ? `style="--c:${TYPE_COLOR[v]}"` : ""}>${t}</button>`).join("")}</div>`}</section>`;
   }
 
   function screenHtml() {
@@ -413,7 +414,7 @@
     <p><b>Contra la máquina:</b> mismas reglas. Cada rival recuerda los números con más o menos error según el nivel, responde a los mini retos y puede robarte si fallas. Tú también puedes robarle.</p>
     <p><b>Cooperativo:</b> hay una sola línea y empezáis con 3 Poké Balls compartidas. En cada turno decide una persona; las demás le sugieren hueco y cualquiera puede responder a los mini retos. No hay robos: ganáis todos al llegar a las cartas, o perdéis todos al agotar los fallos.</p>
     <p><b>Poké Balls</b> (máximo 5): 1 cambia el Pokémon, 1 intenta robar y 3 dan una carta ya colocada.</p>
-    <p>En Región cuenta la de su generación, también para las formas regionales. En Tipo basta con acertar uno.</p>
+    <p>En Región cuenta la de su generación, también para las formas regionales. En Tipo hay que marcar todos los que tenga: uno o dos, ni más ni menos. En Nombre no hace falta la ortografía exacta: vale si se entiende, aunque lo escribas como suena.</p>
     <div class="go"><button class="main" data-a="close">Entendido</button></div>`);
 
   // ---------- Acciones ----------
@@ -465,7 +466,10 @@
     tab(v) { tab = tab === v ? null : v; play(); if (tab === "nombre") $("guess").focus(); },
     answer(v) {
       if (net && !g.team) draft.answers = g.answers;
-      g.answers[tab] = g.answers[tab] === +v ? undefined : +v;
+      if (tab === "tipo") { // hasta dos: al marcar un tercero se quita el más antiguo
+        const now = R.cleanTypes(g.answers.tipo);
+        g.answers.tipo = now.includes(+v) ? now.filter(t => t !== +v) : [...now, +v].slice(-2);
+      } else g.answers[tab] = g.answers[tab] === +v ? undefined : +v;
       if (net && g.team) Net.send({ t: "answer", k: tab, v: g.answers[tab] ?? null });
       save(); play();
     },
