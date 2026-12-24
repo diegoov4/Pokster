@@ -141,7 +141,7 @@ def build_type_icons():
     strip = Image.new("RGBA", (18 * 60, 60))
     for t in range(1, 19):
         strip.paste(Image.open(io.BytesIO(get(f"{TYPE_ICON}{t}.png"))).convert("RGBA"), ((t - 1) * 60, 0))
-    strip.save(ROOT / "public/types.png", optimize=True)
+    strip.save(ROOT / "public/types.webp", quality=92, method=6)
 
 
 def main():

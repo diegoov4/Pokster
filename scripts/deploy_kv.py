@@ -13,7 +13,7 @@ api = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_AC
 
 files = [f for f in sorted((ROOT / "public").rglob("*")) if f.is_file()]
 if "--solo-codigo" in sys.argv:
-    files = [f for f in files if f.suffix not in (".webp", ".mp3")]
+    files = [f for f in files if f.parent.name not in ("img", "audio")]
 for i in range(0, len(files), 40):
     body = [{"key": f.relative_to(ROOT / "public").as_posix(), "value": base64.b64encode(f.read_bytes()).decode(), "base64": True}
             for f in files[i:i + 40]]

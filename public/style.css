@@ -94,10 +94,10 @@ footer{color:#fff;font-size:14px;padding:24px 0 8px}footer a{color:inherit}
 .tabs small{color:var(--soft);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tabs [aria-expanded=true]{border-color:var(--blue)}.tabs .set{background:var(--lcd)}.tabs .set small{color:inherit}
 .asks .chip{padding:6px 12px}
-.ti{display:inline-block;flex:none;width:28px;height:28px;border-radius:50%;background:url(types.png) 0 0/1800% 100%}
+.ti{display:inline-block;flex:none;width:28px;height:28px;border-radius:50%;background:url(types.webp) 0 0/1800% 100%}
 .type .ti{width:24px;height:24px;margin-left:-6px}
 .asks .row:has(.ti){display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:6px;margin-top:10px}
-.asks .chip:has(.ti){display:flex;align-items:center;gap:5px;padding:4px 4px 4px 6px;font-size:14px}
+.asks .chip:has(.ti){display:flex;align-items:center;gap:4px;padding:4px 2px 4px 5px;font-size:13.5px}
 .asks .chip .ti{width:24px;height:24px}
 .tabs small:has(.ti){white-space:normal}
 .chip[aria-pressed=true] .ti{box-shadow:0 0 0 2px var(--panel)}
