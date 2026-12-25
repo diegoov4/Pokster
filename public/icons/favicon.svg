@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-160 -160 320 320"><defs><linearGradient id="m" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#8d8aa5"/><stop offset="1" stop-color="#e6e3f2"/></linearGradient>
+<radialGradient id="u" cx=".5" cy="1" r="1"><stop stop-color="#a3123f"/><stop offset="1" stop-color="#ff3b5f"/></radialGradient>
+<radialGradient id="d" cx=".5" cy="0" r="1"><stop stop-color="#a09db6"/><stop offset="1" stop-color="#fff"/></radialGradient>
+<linearGradient id="b" x2="1" y2="1"><stop stop-color="#8f1fa3"/><stop offset=".45" stop-color="#2a1080"/><stop offset="1" stop-color="#0a4b86"/></linearGradient></defs><circle r="149" fill="none" stroke="#ff56b8" stroke-width="7"/><circle r="142" fill="url(#m)"/><circle r="118" fill="#0c0920"/>
+<circle cx="-92" cy="-92" r="8" fill="#2c2942"/><circle cx="92" cy="-92" r="8" fill="#2c2942"/><circle cx="-92" cy="92" r="8" fill="#2c2942"/><circle cx="92" cy="92" r="8" fill="#2c2942"/>
+<path fill="url(#u)" d="M-107-12A108 108 0 0 1 107-12Z"/><path fill="url(#d)" d="M-107 12A108 108 0 0 0 107 12Z"/>
+<g fill="none" stroke="#0c0920" stroke-opacity=".22" stroke-width="4"><circle r="88"/><circle r="68"/></g>
+<circle r="48" fill="#0c0920"/><circle r="33" fill="url(#m)"/><circle r="20" fill="#17142c"/><circle cx="-7" cy="-8" r="6" fill="#fff" opacity=".75"/></svg>
